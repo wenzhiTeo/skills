@@ -1,0 +1,9 @@
+{
+  "name": "backend-skills",
+  "version": "1.0.0",
+  "description": "Backend development skills: test cases to Postman reports, read-only SQL with a cost guardrail, data due diligence, trace and log diagnosis, API docs and dev notes.",
+  "author": { "name": "wenzhiTeo", "url": "https://github.com/wenzhiTeo" },
+  "homepage": "https://github.com/wenzhiTeo/skills",
+  "repository": "https://github.com/wenzhiTeo/skills",
+  "license": "MIT"
+}

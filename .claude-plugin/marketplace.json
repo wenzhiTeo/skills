@@ -1,0 +1,12 @@
+{
+  "name": "wenzhiteo",
+  "owner": { "name": "wenzhiTeo", "url": "https://github.com/wenzhiTeo" },
+  "metadata": { "description": "Skills for everyday backend work" },
+  "plugins": [
+    {
+      "name": "backend-skills",
+      "source": "./",
+      "description": "Test cases to Postman reports, read-only SQL with a cost guardrail, data due diligence, trace and log diagnosis, API docs and dev notes."
+    }
+  ]
+}

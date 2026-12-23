@@ -1,0 +1,29 @@
+{
+  "default": "prod-bq",
+  "connections": {
+    "prod-bq": {
+      "engine": "bigquery",
+      "env": "prod",
+      "project": "my-gcp-project",
+      "notes": "Main warehouse. Datasets: analytics, billing"
+    },
+    "test-mysql": {
+      "engine": "mysql",
+      "env": "test",
+      "host": "127.0.0.1",
+      "port": 3306,
+      "database": "app",
+      "notes": "Through an SSH tunnel"
+    },
+    "prod-pg": {
+      "engine": "postgres",
+      "env": "prod",
+      "host": "db.example.com",
+      "port": 5432,
+      "database": "app",
+      "search_path": "public",
+      "sslmode": "require",
+      "notes": "Orders and users"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+.DS_Store
+._*
+__pycache__/
+*.py[cod]
+
+# Secrets and personal settings belong in ~/.config/agent-skills/, never here
+*.env
+!*.env.example
+*.local.json
+connections.json
+topics.json
+user-rules.md
+
+# Generated reports
+screenshots/
+report*.html
+*.zip

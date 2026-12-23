@@ -1,0 +1,30 @@
+{
+  "_readme": "由 tc2postman init 生成，含 token，勿提交 git。阶段 B 可直接用本地 baseUrl；阶段 D 截图前把选中环境改成远程 baseUrl（完整 API 前缀）并填 authorization 或 cookie。没填 baseUrl 的环境会被跳过；用 --only 指定环境时以 --only 为准。",
+  "version": "2",
+  "profiles": [
+    {
+      "id": "test",
+      "label": "测试环境",
+      "xmind_slot": "【测试环境】",
+      "baseUrl": "http://127.0.0.1:8080/api/v1",
+      "authorization": "",
+      "cookie": ""
+    },
+    {
+      "id": "pre",
+      "label": "预发布",
+      "xmind_slot": "【预发布】",
+      "baseUrl": "https://<pre-domain>/api/v1",
+      "authorization": "",
+      "cookie": ""
+    },
+    {
+      "id": "prod",
+      "label": "正式",
+      "xmind_slot": "【正式】",
+      "baseUrl": "https://<prod-domain>/api/v1",
+      "authorization": "",
+      "cookie": ""
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "default": "my-service",
+  "projects": {
+    "my-service": { "region": "ap-guangzhou", "topicName": "my-service-prod", "topicId": "<CLS 日志主题 ID>" }
+  },
+  "log": {
+    "fields": {
+      "traceId": "traceId",
+      "api": "api",
+      "status": "status",
+      "time": "time",
+      "userName": "userName",
+      "cache": "cache",
+      "level": "level",
+      "msg": "msg",
+      "date": "date",
+      "file": "file",
+      "subApi": "subApi"
+    },
+    "utcOffsetHours": 8,
+    "requestBody": "^request\\[.*?\\[body-raw\\].(.*)$",
+    "slowStep": "^\\[(\\w+)\\]time=(\\d+) ?ms",
+    "errorText": ",err=(.*)$",
+    "rangeKeys": [["start_time", "end_time"], ["start_date", "end_date"]],
+    "sourceRoot": "my-service/"
+  }
+}

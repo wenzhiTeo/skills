@@ -1,0 +1,11 @@
+# tc2postman init 拷贝到业务目录 .gitignore（含 token / 跑测产物）
+run_profiles.local.json
+*.tested.xmind
+*.tested.report.xmind
+postman/screenshots/
+postman/report.html
+postman/report-*.html
+postman/test-report.html
+postman/test-report-*.html
+postman/newman-report.json
+postman/newman-report-*.json

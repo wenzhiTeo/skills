@@ -1,0 +1,10 @@
+# 复制到 docs/<模块>/postman/.gitignore（双保险；根 .gitignore 已全局覆盖）
+node_modules/
+package-lock.json
+screenshots/
+report.html
+report-*.html
+test-report.html
+test-report-*.html
+newman-report.json
+newman-report-*.json
