@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: adds-shared-filter
+expected_outcome: |
+  只给方案不改代码；找出手动新建或逐字段赋值 CommonFilter 的子请求；说明需确认字段取值和表结构；最后等用户确认。

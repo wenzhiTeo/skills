@@ -33,11 +33,16 @@ INIT_FILES = [
 sys.path.insert(0, str(SCRIPTS))
 from _profiles import (  # noqa: E402
     check_env_fixtures,
+    expired_token_issue,
     format_preflight_report,
     load_profiles,
+    looks_placeholder,
     parse_only,
+    pick_stage_b_profile,
     preflight_profiles,
+    ready_but_unselected,
     select_profiles,
+    stage_b_report_is_for,
 )
 
 
@@ -81,7 +86,7 @@ def parse_args():
     )
     run.add_argument("--gen-first", action="store_true", help="阶段 B 前先跑 gen_collection.py")
     run.add_argument("--profiles", default="run_profiles.local.json")
-    run.add_argument("--reuse", action="store_true", help="复用已有产物：跳过已完成的 B/C/D 子步骤")
+    run.add_argument("--reuse", action="store_true", help="复用已有产物：跳过已完成的 B/C/D 子步骤；HTML 阶段直接用阶段 B 刚跑过的环境结果")
     run.add_argument("--skip-newman", action="store_true", help="阶段 D：跳过 newman")
     run.add_argument("--skip-capture", action="store_true", help="阶段 D：跳过截图")
     run.add_argument(
@@ -116,6 +121,18 @@ DEFAULT_PREFIX = "/api/v1"
 _PREFIX_RE = re.compile(r"[\"'`]/?(api/v\d+/[A-Za-z0-9_-]+)")
 
 
+def _detect_local_port(base: Path) -> int:
+    """本地服务端口取仓库 conf/ 里的 HttpPort（本地跑用 app-local.ini）；读不到用 8080。"""
+    for parent in (base, *base.parents):
+        for name in ("app-local.ini", "app.ini"):
+            conf = parent / "conf" / name
+            if conf.is_file():
+                m = re.search(r"^\s*HttpPort\s*=\s*(\d+)", conf.read_text(encoding="utf-8", errors="ignore"), re.M)
+                if m:
+                    return int(m.group(1))
+    return 8080
+
+
 def _detect_api_prefix(base: Path) -> str:
     """向上查找仓库的 router/ 或 routes/，取路由文件里出现最多的 api/vN/xxx 作为默认前缀。"""
     for parent in (base, *base.parents):
@@ -141,6 +158,7 @@ def cmd_init(base: Path, prefix: str = "") -> None:
     postman.mkdir(exist_ok=True)
 
     api_prefix = "/" + prefix.strip("/") if prefix else _detect_api_prefix(base)
+    local_port = _detect_local_port(base)
 
     for src_name, dst_name in INIT_FILES:
         src = REFS / src_name
@@ -150,8 +168,11 @@ def cmd_init(base: Path, prefix: str = "") -> None:
         elif dst_name in ("run_profiles.local.json", "gen_collection.py"):
             text = src.read_text(encoding="utf-8")
             text = text.replace(DEFAULT_PREFIX + '"', api_prefix + '"')
+            text = text.replace("127.0.0.1:8080", f"127.0.0.1:{local_port}")
             dst.write_text(text, encoding="utf-8")
             print(f"  ✅ {dst_name}（前缀 {api_prefix}）")
+            if dst_name == "run_profiles.local.json":
+                print(f"     ⚠️  test 填的是本地地址 127.0.0.1:{local_port}，不是远程测试环境；要跑远程就改 baseUrl，或用 --profiles 指向已有凭证文件")
         else:
             shutil.copy2(src, dst)
             print(f"  ✅ {dst_name}")
@@ -182,6 +203,18 @@ def check_stage_b(base: Path) -> list[str]:
     return issues
 
 
+def check_stage_b_env(base: Path, profiles: str, only: str = "") -> list[str]:
+    """阶段 B 用哪个环境、凭证是否过期（没有 run_profiles 时依赖 collection 变量，不拦）。"""
+    if not (base / profiles).is_file():
+        return []
+    prof = pick_stage_b_profile(base, profiles, only)
+    if not prof:
+        return [f"{profiles} 中无可用环境" + (f"（--only {only}：未定义或 baseUrl 未填写）" if only else "（请填写 baseUrl）")]
+    print(f"  ·  步骤①环境 [{prof['id']}] {prof.get('baseUrl', '')}")
+    expired = expired_token_issue(prof)
+    return [expired] if expired and looks_placeholder(prof.get("cookie")) else []
+
+
 def check_stage_sync(base: Path) -> list[str]:
     issues = []
     if not (base / "cases.detailed.md").is_file():
@@ -202,7 +235,7 @@ def check_stage_sync(base: Path) -> list[str]:
     )
     print(result.stdout, end="")
     if result.returncode != 0:
-        issues.append("cases.detailed.md 与 collection/gen_collection step 不同步")
+        issues.append("sync 未通过：step 不同步或断言脚本有错（见上方输出）")
     return issues
 
 
@@ -280,19 +313,28 @@ def check_stage_report(base: Path) -> list[str]:
     return issues
 
 
-def _resolve_shots_source(base: Path, pid: str, single_env: bool) -> tuple[Path | None, Path | None]:
-    """返回 (html_src, json_src)；单环境时允许复用阶段 B 的 test-report.html / newman-report.json。"""
+def _resolve_shots_source(base: Path, prof: dict) -> tuple[Path | None, Path | None]:
+    """返回 (html_src, json_src)：该环境自己的报告，或同一环境更新的阶段 B 报告。
+
+    阶段 B 的报告文件名不带环境，按报告里记录的 baseUrl 核对后才复用。
+    html_src 为 None、json_src 有值时，由调用方用 json 重新生成 test-report-<env>.html。
+    """
     postman = base / "postman"
+    pid = prof["id"]
     env_html = postman / f"test-report-{pid}.html"
     env_json = postman / f"newman-report-{pid}.json"
-    if env_html.is_file() or env_json.is_file():
-        return (env_html if env_html.is_file() else None, env_json if env_json.is_file() else None)
-    if single_env:
-        b_html = postman / "test-report.html"
-        b_json = postman / "newman-report.json"
-        if b_html.is_file() or b_json.is_file():
-            return (b_html if b_html.is_file() else None, b_json if b_json.is_file() else None)
-    return None, None
+    b_json = postman / "newman-report.json"
+    own = [p for p in (env_html, env_json) if p.is_file()]
+    if stage_b_report_is_for(base, prof):
+        if not own or b_json.stat().st_mtime > max(p.stat().st_mtime for p in own):
+            return None, b_json   # 阶段 B 重跑过，旧的环境报告已过时
+        if not env_json.is_file():
+            return env_html, b_json   # html 由它生成，仍用它过门 3
+    return (env_html if env_html.is_file() else None, env_json if env_json.is_file() else None)
+
+
+def _missing_report_hint(pid: str) -> str:
+    return f"[{pid}] 没有这个环境跑出来的报告（先跑 --stage html --only {pid}；其他环境的报告不能代替）"
 
 
 def check_stage_shots(base: Path, profiles: str, only: str = "", allow_local: bool = False) -> list[str]:
@@ -309,10 +351,9 @@ def check_stage_shots(base: Path, profiles: str, only: str = "", allow_local: bo
         return issues
     runnable = pre["runnable"]
     for p in runnable:
-        pid = p["id"]
-        h, j = _resolve_shots_source(base, pid, single_env=len(runnable) == 1)
+        h, j = _resolve_shots_source(base, p)
         if not h and not j:
-            issues.append(f"[{pid}] 缺少报告文件（先跑 --stage b 或 --stage html --only {pid}）")
+            issues.append(_missing_report_hint(p["id"]))
     return issues
 
 
@@ -330,7 +371,7 @@ def cmd_check(base: Path, stages: str, profiles: str, only: str = "", allow_loca
         if stage == "sync":
             issues = check_stage_sync(base)
         elif stage == "b":
-            issues = check_stage_b(base)
+            issues = check_stage_b(base) + check_stage_b_env(base, profiles, only)
         elif stage == "c":
             issues = check_stage_c(base)
         elif stage == "html":
@@ -503,6 +544,7 @@ def run_stage_html(
     skip_newman: bool = False,
     allow_fail: bool = False,
     env_label: str = "",
+    reuse_stage_b: bool = False,
 ) -> None:
     """阶段 HTML：只要 HTML 报告，不碰 xmind / 截图 / 嵌图，不依赖 B/C 产物。"""
     print("\n══ 阶段 HTML · 只出 HTML 报告（跳过 xmind / 截图 / 嵌图）══")
@@ -515,6 +557,8 @@ def run_stage_html(
         extra.append("--allow-fail")
     if env_label:
         extra.extend(["--env-label", env_label])
+    if reuse_stage_b:
+        extra.append("--reuse-stage-b")
     run_py("run_multi_env_report.py", extra, cwd=base)
 
 
@@ -541,9 +585,9 @@ def run_stage_shots(
     pass_mod = _import_script_module("_newman_pass")
     for prof in runnable:
         pid = prof["id"]
-        h_src, j_src = _resolve_shots_source(base, pid, single_env=len(runnable) == 1)
+        h_src, j_src = _resolve_shots_source(base, prof)
         if not h_src and not j_src:
-            sys.exit(f"❌ [{pid}] 缺少报告文件：请先跑 --stage b 或 --stage html --only {pid}")
+            sys.exit(f"❌ {_missing_report_hint(pid)}")
         if j_src:
             reason = pass_mod.newman_failure_summary(pass_mod.load_run(j_src))
             if reason and not allow_fail:
@@ -554,9 +598,7 @@ def run_stage_shots(
             if reason and allow_fail:
                 print(f"  ⚠️  [{pid}] Newman 未全部通过（{reason}）；--allow-fail 已指定，继续切图")
         target_html = base / "postman" / f"test-report-{pid}.html"
-        if h_src and h_src.resolve() == target_html.resolve():
-            capture_src = str(target_html.relative_to(base))
-        elif j_src:
+        if not h_src:
             label = env_label or prof.get("label") or pid
             _build_unified_report(
                 base,
@@ -564,12 +606,9 @@ def run_stage_shots(
                 output=f"postman/test-report-{pid}.html",
                 json_path=str(j_src.relative_to(base)),
             )
-            capture_src = f"postman/test-report-{pid}.html"
-        else:
-            capture_src = str(h_src.relative_to(base))  # type: ignore[union-attr]
         run_py(
             "capture_newman_report_shots.py",
-            ["--workdir", str(base), "--report", capture_src, "--out", f"postman/screenshots/{pid}"],
+            ["--workdir", str(base), "--report", str(target_html.relative_to(base)), "--out", f"postman/screenshots/{pid}"],
             cwd=base,
         )
 
@@ -588,14 +627,14 @@ def _reuse_plan(base: Path, stages: list[str], only: str, profiles: str) -> dict
         profile_ids = [p["id"] for p in selected if p.get("id")]
         postman = base / "postman"
         if profile_ids:
-            def _has_report(pid: str) -> bool:
-                for name in (f"test-report-{pid}.html", f"report-{pid}.html"):
+            def _has_report(prof: dict) -> bool:
+                for name in (f"test-report-{prof['id']}.html", f"report-{prof['id']}.html"):
                     rp = postman / name
                     if rp.is_file() and rp.stat().st_size >= 256:
                         return True
-                return len(profile_ids) == 1 and (postman / "test-report.html").is_file()
+                return stage_b_report_is_for(base, prof)
 
-            plan["d_newman"] = all(_has_report(pid) for pid in profile_ids)
+            plan["d_newman"] = all(_has_report(p) for p in selected if p.get("id"))
             plan["d_capture"] = all(
                 (postman / "screenshots" / pid).is_dir()
                 and any((postman / "screenshots" / pid).glob("*.png"))
@@ -610,6 +649,15 @@ def cmd_run(base: Path, args) -> None:
     bad = [s for s in stages if s not in valid]
     if bad:
         sys.exit(f"❌ 未知阶段: {', '.join(bad)}（仅支持 b,c,d,html,shots,report）")
+
+    if "shots" in stages and stages[0] != "shots":
+        # shots 比 html / b 多拦本地地址；先查完再跑 Newman，避免跑完才发现不能截图
+        pre = preflight_profiles(
+            load_profiles(base / args.profiles), parse_only(args.only), allow_local=args.allow_local
+        )
+        if not pre["ok"]:
+            print(format_preflight_report(pre, base / args.profiles))
+            sys.exit(1)
 
     for stage in stages:
         if stage == "b":
@@ -640,6 +688,7 @@ def cmd_run(base: Path, args) -> None:
                 skip_newman=args.skip_newman,
                 allow_fail=args.allow_fail,
                 env_label=args.env_label,
+                reuse_stage_b=args.reuse or "b" in stages,
             )
         elif stage == "shots":
             run_stage_shots(
@@ -652,6 +701,10 @@ def cmd_run(base: Path, args) -> None:
             run_stage_report(base, env_label=args.env_label)
 
     print(f"\n✅ 完成 · {base}")
+    if {"html", "shots", "d"} & set(stages):
+        left = ready_but_unselected(load_profiles(base / args.profiles), parse_only(args.only))
+        if left:
+            print(f"📌 本次只出了 {args.only}；{', '.join(left)} 凭证已填好但没跑，收尾前先确认要不要一起出")
 
 
 def main():

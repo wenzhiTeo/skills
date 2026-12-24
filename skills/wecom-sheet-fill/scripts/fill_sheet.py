@@ -6,6 +6,7 @@ fill_sheet.py — 按清单逐格往企业微信文档在线表格写文字 / �
 
 用法：
     python3 fill_sheet.py inspect "<url>" [--screenshot /abs/out.png]  # 读表头 + 找第一个空行
+    python3 fill_sheet.py shots plan.json <输出目录>      # 只读：写完后逐列截图，供肉眼核对
     python3 fill_sheet.py plan.json              # 真正写入
     python3 fill_sheet.py plan.json --dry-run    # 只读：打印每格当前内容与计划动作
     python3 fill_sheet.py plan.json --overwrite  # 允许覆盖已有内容（默认跳过非空单元格）
@@ -81,6 +82,7 @@ const jump = async ref => {
   await page.keyboard.press('Meta+a');
   await page.keyboard.insertText(ref);
   await page.keyboard.press('Enter');
+  await page.waitForTimeout(50);   // 名称框里还是刚输入的 ref，马上判断会误认为已跳到，读到上一格的值
   await page.waitForFunction(expected => {
     const input = document.querySelector('input.bar-label');
     const selected = [...document.querySelectorAll('.single-selection')]
@@ -100,6 +102,31 @@ const readCell = async ref => {
   await jump(ref);
   return await readFormula();
 };
+// 扫描用，只看名称框、不要求选框可见（表头 / 合并格上 jump 会等满 5s 超时）。
+// 目标在纵向合并格里时，名称框会停在同列更靠上的左上角格，返回那一格；其余情况等到超时抛错
+const jumpOrAnchor = async ref => {
+  await page.mouse.move(700, 520);
+  await box.click({ force: true, timeout: 15000 });
+  await page.keyboard.press('Meta+a');
+  await page.keyboard.insertText(ref);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(50);   // 同 jump
+  const [, col, row] = ref.toUpperCase().match(/^([A-Z]+)(\d+)$/);
+  const deadline = Date.now() + 5000;
+  let anchor = '', since = 0;
+  while (Date.now() < deadline) {
+    const now = (await box.inputValue()).trim().toUpperCase().split(':')[0];
+    if (now === ref.toUpperCase()) { await settle(); return now; }
+    const m = now.match(/^([A-Z]+)(\d+)$/);
+    if (m && m[1] === col && Number(m[2]) < Number(row)) {
+      if (now !== anchor) { anchor = now; since = Date.now(); }
+      else if (Date.now() - since > 600) return anchor;
+    } else anchor = '';
+    await page.waitForTimeout(50);
+  }
+  throw new Error('名称框跳转失败：' + ref);
+};
+const scanCell = async ref => (await jumpOrAnchor(ref)) === ref.toUpperCase() ? await readFormula() : '';
 const waitForFormulaExit = async () => {
   await page.waitForFunction(() => {
     const formula = document.querySelector('div.formula-input');
@@ -278,6 +305,19 @@ def ensure_sheet(url: str | None) -> None:
         if isinstance(state, dict) and state.get("login"):
             sys.exit(f"❌ 需要登录：请在 playwright-cli 的 {SESSION} 窗口里扫码，然后重跑")
     sys.exit("❌ 表格 30s 内没加载出来")
+
+
+def prepare_sheet(url: str) -> None:
+    """动表格前的统一检查：会话没打开立刻退出（否则会空等 30 秒）、关掉残留的文件选择器、确认表格已加载。"""
+    probe = cli("run-code", "async page => 1")
+    if "is not open" in probe:
+        sys.exit(
+            f"❌ playwright-cli 会话 {SESSION} 没打开，先运行（首次需在窗口里扫码登录）：\n"
+            f'   playwright-cli -s={SESSION} open "{url}" --headed --persistent'
+        )
+    if "File chooser" in probe:
+        reset_tab()
+    ensure_sheet(url)
 
 
 def read_cell(ref: str) -> str:
@@ -502,14 +542,33 @@ def scan_rows(title_col: str = "A", desc_col: str = "B", start: int = 3,
       const out = [];
       let empty = 0;
       for (let r = {int(start)}; r <= {int(max_row)}; r++) {{
-        const t = await readCell({js_str(title_col.upper())} + r);
-        const d = await readCell({js_str(desc_col.upper())} + r);
+        const t = await scanCell({js_str(title_col.upper())} + r);
+        const d = await scanCell({js_str(desc_col.upper())} + r);
         if (t || d) {{ out.push({{ row: r, title: t, desc: d }}); empty = 0; }}
         else if (++empty >= {int(stop_after_empty)}) break;
       }}
       return out;
     """, timeout=900)
     return res if isinstance(res, list) else []
+
+
+def read_states(items: list[dict]) -> dict[str, dict]:
+    """只读：一次读完所有格子的现状 {ref: {formula, checked?} | {error}}（逐格起进程约 1.3s/格）。"""
+    refs = [[it["cell"], "check" in it] for it in items]
+    res = run_js(f"""
+      const out = {{}};
+      for (const [ref, isCheck] of {json.dumps(refs)}) {{
+        try {{
+          await jump(ref);
+          out[ref] = {{ formula: await readFormula() }};
+          if (isCheck) out[ref].checked = await isChecked();
+        }} catch (e) {{ out[ref] = {{ error: String(e.message || e).split('\\n')[0] }}; }}
+      }}
+      return out;
+    """, timeout=90 + 6 * len(refs))
+    if not isinstance(res, dict):
+        raise RuntimeError("读取表格现状失败")
+    return res
 
 
 def match_rows(rows: list[dict], step_ids: list[str], block: str = "") -> tuple[dict[str, int], list[str]]:
@@ -558,9 +617,7 @@ def cmd_inspect(argv: list[str]) -> None:
     if not PLAN_URL.startswith("https://doc.weixin.qq.com/"):
         sys.exit("❌ url 必须是 https://doc.weixin.qq.com/ 的表格链接")
 
-    if file_chooser_open():
-        reset_tab()
-    ensure_sheet(PLAN_URL)
+    prepare_sheet(PLAN_URL)
 
     scan_col = args.scan_col.upper()
     check_col = args.check_col.upper()
@@ -641,10 +698,56 @@ def cmd_inspect(argv: list[str]) -> None:
     print("\n" + json.dumps(info, ensure_ascii=False, indent=2))
 
 
+def cmd_shots(argv: list[str]) -> None:
+    """只读：每个图片列跳到首、末两格各截一张。一屏放不下所有列，只截一张会漏掉右边的列。"""
+    global SESSION, PLAN_URL
+    ap = argparse.ArgumentParser(prog="fill_sheet.py shots", description="按 plan 里的图片列逐列截图")
+    ap.add_argument("plan")
+    ap.add_argument("out_dir", help="截图保存目录")
+    args = ap.parse_args(argv)
+
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+    SESSION = plan.get("session") or SESSION
+    PLAN_URL = plan.get("url") or ""
+    if not PLAN_URL.startswith("https://doc.weixin.qq.com/"):
+        sys.exit("❌ plan.url 必填，且必须是 https://doc.weixin.qq.com/ 的表格链接")
+    columns: dict[str, list[int]] = {}
+    for it in plan.get("items") or []:
+        m = re.fullmatch(r"([A-Z]{1,3})([1-9]\d*)", str(it.get("cell", "")).upper())
+        if m and "image" in it:
+            columns.setdefault(m.group(1), []).append(int(m.group(2)))
+    if not columns:
+        sys.exit("❌ plan 里没有图片格")
+
+    prepare_sheet(PLAN_URL)
+    out = Path(args.out_dir).expanduser().resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    shots = {f"{col}{row}": out / f"{col}{row}.png"
+             for col, rows in columns.items() for row in sorted({min(rows), max(rows)})}
+    for path in shots.values():
+        path.unlink(missing_ok=True)
+    targets = json.dumps([[ref, str(path)] for ref, path in shots.items()], ensure_ascii=False)
+    run_js(f"""
+      for (const [ref, path] of {targets}) {{
+        await jump(ref);
+        await page.waitForTimeout(800);   // 等图片画出来
+        await page.screenshot({{ path }});
+      }}
+      return true;
+    """, timeout=60 + 10 * len(shots))
+    for ref, path in shots.items():
+        if not path.is_file():
+            sys.exit(f"❌ {ref} 截图没有保存成功")
+        print(f"  📸 {path}")
+
+
 # ---------------------------------------------------------------------------
 
 def main() -> None:
     global SESSION, PLAN_URL
+    if len(sys.argv) > 1 and sys.argv[1] == "shots":
+        cmd_shots(sys.argv[2:])
+        return
     if len(sys.argv) > 1 and sys.argv[1] == "inspect":
         cmd_inspect(sys.argv[2:])
         return
@@ -687,9 +790,7 @@ def main() -> None:
     if args.ensure_checkbox and not checkbox_ranges:
         checkbox_ranges = _infer_checkbox_ranges(items)
 
-    if file_chooser_open():
-        reset_tab()
-    ensure_sheet(PLAN_URL)
+    prepare_sheet(PLAN_URL)
     print(f"📄 {len(items)} 个单元格 · 会话 {SESSION}" + ("（dry-run）" if args.dry_run else ""))
     if checkbox_ranges:
         if args.dry_run:
@@ -702,6 +803,7 @@ def main() -> None:
                 else:
                     print(f"  ⏭  已有复选框格式：{rng}")
 
+    states = read_states(items) if args.dry_run else {}
     done = skipped = 0
     for it in items:
         ref = it["cell"]
@@ -713,14 +815,17 @@ def main() -> None:
             kind, label = "文字", str(it["text"])[:30]
 
         if args.dry_run:
+            info = states.get(ref) or {"error": "没有读到"}
+            if info.get("error"):
+                print(f"  {ref:<5} {kind} ← {label}   ⚠️ 读取失败：{info['error']}")
+                continue
             if "check" in it:
-                info = run_js(f"await jump({js_str(ref)}); return {{ checked: await isChecked(), formula: await readFormula() }};")
-                state = bool(info.get("checked")) if isinstance(info, dict) else False
-                fval = (info.get("formula") or "").lower() if isinstance(info, dict) else ""
+                state = bool(info.get("checked"))
+                fval = info["formula"].lower()
                 warn = "" if fval in ("true", "false") else "（⚠️ 无复选框格式，需补数据验证）"
                 print(f"  {ref:<5} {kind} ← {label}   当前：{'☑' if state else '☐'}{warn}")
                 continue
-            cur = read_cell(ref)
+            cur = info["formula"]
             print(f"  {ref:<5} {kind} ← {label}   当前：{cur[:30]!r}" + ("（编辑栏为空，可能有图）" if not cur else ""))
             continue
 

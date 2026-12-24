@@ -6,8 +6,10 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -91,6 +93,79 @@ def has_credential(profile: dict) -> bool:
     )
 
 
+def token_expiry(profile: dict) -> float | None:
+    """authorization 是带 exp 的 JWT 时返回过期时间戳；不是 JWT / 没填返回 None（只解码，不校验签名）。"""
+    parts = str(profile.get("authorization") or "").strip().split()
+    segments = parts[-1].split(".") if parts else []
+    if len(segments) != 3:
+        return None
+    try:
+        payload = segments[1] + "=" * (-len(segments[1]) % 4)
+        exp = json.loads(base64.urlsafe_b64decode(payload)).get("exp")
+    except (ValueError, AttributeError):
+        return None
+    return float(exp) if isinstance(exp, (int, float)) else None
+
+
+def expired_token_issue(profile: dict) -> str:
+    """远程环境的 authorization 已过期时返回说明，否则返回空串。"""
+    exp = token_expiry(profile)
+    if exp is None or exp > time.time() or is_local_base_url(profile.get("baseUrl", "")):
+        return ""
+    hours = (time.time() - exp) / 3600
+    ago = f"{hours / 24:.0f} 天" if hours >= 48 else f"{hours:.1f} 小时"
+    return f"[{profile.get('id', '?')}] authorization 已过期 {ago}；用 browser-token-fill 重新带入"
+
+
+def is_remote_ready(profile: dict) -> bool:
+    """远程 baseUrl 已填、凭证已填且没过期：不需要用户再补任何东西就能跑。"""
+    base = profile.get("baseUrl")
+    return (
+        profile.get("enabled") is not False
+        and not looks_placeholder(base)
+        and not is_local_base_url(str(base))
+        and has_credential(profile)
+        and not expired_token_issue(profile)
+    )
+
+
+def ready_but_unselected(profiles: list[dict], only_ids: set[str] | None) -> list[str]:
+    """传了 --only 时，已经能跑却没被选中的环境 id（防止漏环境后整轮返工）。"""
+    if not only_ids:
+        return []
+    return [p["id"] for p in profiles if p.get("id") and p["id"] not in only_ids and is_remote_ready(p)]
+
+
+def _norm_url(url: object) -> str:
+    return str(url or "").strip().rstrip("/")
+
+
+def stage_b_report_is_for(base: Path, profile: dict) -> bool:
+    """阶段 B 的 newman-report.json 是不是用这个环境跑出来的（按报告里记录的 baseUrl 判断）。
+
+    报告文件名不带环境，不核对就复用会把 test 的结果当成 pre 截图。
+    """
+    path = base / "postman" / "newman-report.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    for scope in ((data.get("environment") or {}).get("values"), (data.get("collection") or {}).get("variable")):
+        for var in scope or []:
+            if isinstance(var, dict) and var.get("key") == "baseUrl":
+                return bool(_norm_url(var.get("value"))) and _norm_url(var["value"]) == _norm_url(profile.get("baseUrl"))
+    return False
+
+
+def fresh_stage_b_report(base: Path, profile: dict) -> bool:
+    """阶段 B 的结果能不能直接当这个环境的结果：同一个 baseUrl，且跑完之后用例和 fixture 都没再改。"""
+    if not stage_b_report_is_for(base, profile):
+        return False
+    ran_at = (base / "postman" / "newman-report.json").stat().st_mtime
+    inputs = (base / "postman" / "collection.json", base / FIXTURES_FILE)
+    return all(p.stat().st_mtime <= ran_at for p in inputs if p.is_file())
+
+
 def preflight_profiles(
     profiles: list[dict],
     only_ids: set[str] | None = None,
@@ -98,7 +173,7 @@ def preflight_profiles(
     allow_local: bool = False,
     local_reason: str = "",
 ) -> dict:
-    """门 2 预检（阶段 D）。返回 {ok, runnable, skipped, blockers, warnings}。
+    """门 2 预检（阶段 D / SHOTS / HTML）。返回 {ok, runnable, skipped, blockers, warnings}。
 
     local_reason：覆盖「放宽本地地址」时给出的原因文案（阶段 HTML 自测模式用）。
     """
@@ -123,6 +198,20 @@ def preflight_profiles(
                 )
         elif not has_credential(p):
             blockers.append(f"[{pid}] 远程环境需填 authorization 或 cookie（向用户索要，勿猜 token）")
+        else:
+            expired = expired_token_issue(p)
+            if expired and looks_placeholder(p.get("cookie")):
+                blockers.append(expired)
+            elif expired:
+                warnings.append(expired + "（cookie 已填，本次仍会跑，可能 401）")
+
+    ready = ready_but_unselected(profiles, only_ids)
+    if ready:
+        together = ",".join(p["id"] for p in profiles if p.get("id") in (only_ids or set()) | set(ready))
+        warnings.append(
+            f"[{', '.join(ready)}] 凭证已填好但不在 --only 里，本次不会跑；"
+            f"用户没说不要的话，一起跑：--only {together}"
+        )
 
     if not runnable and not blockers:
         blockers.append("没有可跑的环境：请填写 run_profiles.local.json 的 baseUrl，或用 --only 指定")

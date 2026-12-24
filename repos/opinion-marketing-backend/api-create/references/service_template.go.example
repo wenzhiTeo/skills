@@ -1,0 +1,159 @@
+// ============================================================
+// Service 模板示例
+// 文件位置: services/{module}/{function_name}.go
+// 参考接口: hotspot hashtag list
+// ============================================================
+package hashtag
+
+import (
+	"dashboard-backend/common/request"
+	"dashboard-backend/common/response"
+	"dashboard-backend/pkg/database"
+	e "dashboard-backend/pkg/errcode"
+	"dashboard-backend/pkg/logging"
+	"dashboard-backend/pkg/powerGo"
+	"dashboard-backend/services/tables"
+	"fmt"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+// List 获取话题列表
+func List(c *gin.Context, req request.HotspotHashtagListRequest) (interface{}, int) {
+	startTime := time.Now()
+
+	// ==================== 1. 参数预处理 ====================
+	// 设置默认值、参数转换等
+	pageSize := req.PageSize
+	if pageSize <= 0 {
+		pageSize = 20 // 默认值
+	}
+
+	// ==================== 2. 数据查询 ====================
+	// 2.1 简单查询示例
+	data, err := queryHashtagData(c, req)
+	if err != nil {
+		logging.ErrorF(c, "[List] queryHashtagData error: %v", err)
+		return nil, e.ERROR
+	}
+
+	// 2.2 并发查询示例（多个独立查询）
+	var (
+		listData  []response.HashtagItem
+		totalData int
+		listErr   error
+		totalErr  error
+	)
+
+	gt := powerGo.New()
+	gt.SetLimit(2) // 可选：限制并发数
+
+	gt.Go(func() error {
+		listData, listErr = queryListData(c, req)
+		return listErr
+	})
+
+	gt.Go(func() error {
+		totalData, totalErr = queryTotalCount(c, req)
+		return totalErr
+	})
+
+	// 等待所有并发任务完成
+	if err := gt.Wait(c); err != nil {
+		logging.ErrorF(c, "[List] concurrent query error: %v", err)
+		return nil, e.ERROR
+	}
+
+	// 检查具体错误（可选，gt.Wait 已返回第一个错误）
+	if listErr != nil {
+		logging.ErrorF(c, "[List] queryListData error: %v", listErr)
+		return nil, e.ERROR
+	}
+
+	// ==================== 3. 构建响应 ====================
+	result := response.HotspotHashtagListResponse{
+		List:  listData,
+		Total: totalData,
+	}
+
+	// ==================== 4. 记录统计日志（必须）====================
+	logging.StatsLog(c, "hotspot/hashtag/list", 0, e.SUCCESS, float64(time.Since(startTime).Milliseconds()))
+	return result, e.SUCCESS
+}
+
+// ============================================================
+// 数据库查询示例
+// ============================================================
+
+// queryHashtagData 简单查询示例
+func queryHashtagData(c *gin.Context, req request.HotspotHashtagListRequest) ([]map[string]string, error) {
+	// BigQuery 查询示例
+	tableName := tables.GetBigQueryTablesName("marketing_hub.marketing_hub_hashtag_trending_tiktok")
+
+	sql := fmt.Sprintf(`
+		SELECT 
+			hashtag,
+			SUM(tweets_posts) as total_posts,
+			SUM(tweets_views) as total_views
+		FROM %s
+		WHERE date BETWEEN ? AND ?
+		  AND country = ?
+		GROUP BY hashtag
+		ORDER BY total_views DESC
+		LIMIT ?
+	`, tableName)
+
+	results, err := database.BQSelect(c, database.BigQueryDB, false, 10*time.Minute, sql, req.StartTime, req.EndTime, req.Country, pageSize)
+	if err != nil {
+		logging.ErrorF(c, "[queryHashtagData] BQSelect error: %v", err)
+		return nil, err
+	}
+
+	return results, nil
+}
+
+// queryListData 查询列表数据（示例）
+func queryListData(c *gin.Context, req request.HotspotHashtagListRequest) ([]response.HashtagItem, error) {
+	// 实现查询逻辑...
+	return nil, nil
+}
+
+// queryTotalCount 查询总数（示例）
+func queryTotalCount(c *gin.Context, req request.HotspotHashtagListRequest) (int, error) {
+	// 实现查询逻辑...
+	return 0, nil
+}
+
+// ============================================================
+// Service 规范要点:
+// 
+// 1. 函数签名: func FuncName(c *gin.Context, req request.XxxRequest) (interface{}, int)
+//    - 返回 (数据, 错误码)，错误码使用 e.SUCCESS / e.ERROR 等
+// 
+// 2. 必须在函数开头记录 startTime:
+//    startTime := time.Now()
+// 
+// 3. 必须在函数结尾调用 StatsLog:
+//    logging.StatsLog(c, "module/function_name", 0, e.SUCCESS, float64(time.Since(startTime).Milliseconds()))
+// 
+// 4. 错误处理:
+//    - 所有 err 必须检查
+//    - 记录日志: logging.ErrorF(c, "[FuncName] error: %v", err)
+//    - 返回错误码: return nil, e.ERROR
+// 
+// 5. 数据库查询:
+//    - BigQuery: database.BQSelect(c, database.BigQueryDB, false, 超时, sql, args...)
+//    - MySQL: database.Select(c, database.DatabaseDB, false, 0, sql, args...)
+//    - SQL 必须使用 ? 占位符，禁止字符串拼接
+//    - BigQuery 表名使用 tables.GetBigQueryTablesName()
+// 
+// 6. 并发查询使用 powerGo:
+//    - gt := powerGo.New()
+//    - gt.SetLimit(n) // 可选：限制并发数
+//    - gt.Go(func() error { ... })
+//    - gt.Wait(c) // 必须调用
+//    - powerGo 内置 recover，无需手动处理 panic
+// 
+// 7. 日志格式: [FuncName] message, key=value
+// ============================================================

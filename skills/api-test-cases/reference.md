@@ -68,8 +68,8 @@
 | `run --stage b` | `postman/test-report.html` | 写完 `tested.md` 后**自动**调用；无论 PASS/FAIL 都产出（门 3 排查用）；生成失败不阻断主流程 |
 | `run --stage report` | `postman/test-report.html` | 只重生成报告，不跑测；用于改样式 / 改用例文字后刷新 |
 | `run --stage html --only <env>` | `postman/test-report-<env>.html` | html-only 模式让 Newman 同时输出 `cli,html,json`，再用 `newman-report-<env>.json` 生成统一报告 |
-| `run --stage d --only <env>` | `postman/test-report-<env>.html` + `postman/screenshots/<env>/*.png` | 阶段 D 也落 JSON 并生成统一报告，**截图改从它按 `.step` 切图**（白底中文卡片）；`--reuse` 或 `--skip-newman` 单环境时可复用阶段 B 报告 |
-| `run --stage shots --only <env>` | `postman/screenshots/<env>/*.png` + `manifest.json` | 仅切图，复用阶段 B / HTML 的统一报告，**不重跑 Newman、不生成 xmind** |
+| `run --stage d --only <env>` | `postman/test-report-<env>.html` + `postman/screenshots/<env>/*.png` | 阶段 D 也落 JSON 并生成统一报告，**截图改从它按 `.step` 切图**（白底中文卡片）；`--reuse` 或 `--skip-newman` 时可复用阶段 B 报告（仅当报告里的 `baseUrl` 就是这个环境） |
+| `run --stage shots --only <env>` | `postman/screenshots/<env>/*.png` + `manifest.json` | 仅切图，复用该环境自己的 HTML 阶段报告，或同一环境更新的阶段 B 报告（按报告里的 `baseUrl` 核对），**不重跑 Newman、不生成 xmind** |
 
 `capture_newman_report_shots.py` 双模式：优先识别 `div.step`（统一报告），找不到才回退 `div.panel.panel-default`（Newman 原生）。因此**截图与人读报告是同一套样式**。
 
@@ -160,7 +160,9 @@ pm.test('业务断言', function() { pm.expect(...); });
 5. 断言爆炸（对全表 `forEach`）
 6. 只要一份 HTML 却去跑阶段 D（被迫补 B/C 产物 + xmind + 截图）→ 用 `--stage html`
 7. 只改了 `test-report*.html` 的样式、却没让截图链路跟着切 → 表格里仍是旧 Newman 英文面板图。阶段 D 现在默认从 `test-report-<env>.html` 切图；要改样式就改 `build_test_report.py`，报告与截图会同步
-8. 把完整响应体塞进 HTML 报告 → 23MB JSON 会撑爆页面，必须截断
+8. 只给 test 截图就收尾，回头再补 pre → 整轮返工。门 2 一开始定好环境清单，`--stage html,shots --only test,pre --reuse` 一次跑完
+9. 断言里写错变量名 → 语法没错，`node --check` 查不出，要到 Newman 才报 ReferenceError。`check --stage sync` 会用 ESLint 提前报出来（首次要联网下载；跑不起来时只提示、不拦）
+9. 把完整响应体塞进 HTML 报告 → 23MB JSON 会撑爆页面，必须截断
 
 ## 协作
 

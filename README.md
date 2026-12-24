@@ -10,8 +10,8 @@ They work with [Claude Code](https://code.claude.com/docs/en/skills) and other a
 folders, such as CodeBuddy and Codex. Most of the instructions are written in Chinese; the agent follows them and
 answers in whichever language you use.
 
-> This is a personal project. It is not an official Tencent product and is not endorsed by Tencent. All hosts,
-> table names and sample data are placeholders.
+> This is a personal project. It is not an official Tencent product and is not endorsed by Tencent. The
+> repository contains no passwords, tokens or accounts; you use your own.
 
 ## Install
 
@@ -50,6 +50,25 @@ The installer is a bash script for macOS and Linux. On Windows, use WSL or copy 
 | [`cls-alert-check`](skills/cls-alert-check/SKILL.md) | Checks Tencent Cloud CLS logs to decide whether an alert is real, using your own rules | "Is this alert real?" plus a trace ID |
 | [`dev-knowledge`](skills/dev-knowledge/SKILL.md) | Saves and searches short development notes in a Markdown or Obsidian folder | "Save this as a note" |
 
+### From real projects
+
+Written for the projects I work on and published as they are. The databases and sites they name need an account
+there, so read them as worked examples, or change the names and use them in your own project.
+
+| Skill | What it does | Try saying |
+|---|---|---|
+| [`opinion-backend-dev`](skills/opinion-backend-dev/SKILL.md) | How I judge, write, review and commit code in three real Go backends: principles, code style, pitfalls | "Review the staged changes" |
+| [`db-guide`](skills/db-guide/SKILL.md) | BigQuery query patterns for Go backends: Top N, filters, KPI comparison, time zones | "How should I write this Top N query?" |
+| [`opinion-db-query`](skills/opinion-db-query/SKILL.md) | Read-only SQL on the opinion databases; `bq-opinion` and `mysql-opinion` are shortcuts to it | "Run this SQL on release" |
+| [`custom-summary-trace`](skills/custom-summary-trace/SKILL.md) | Follows one AI summary task through its tables to find where it got stuck | "Why did this scheduled summary not arrive?" |
+| [`gpt-daily-report`](skills/gpt-daily-report/SKILL.md) | Daily status report for a GPT task system: failures, causes, trends | "Write today's GPT report" |
+| [`browser-token-fill`](skills/browser-token-fill/SKILL.md) | Takes the login state from your own Chrome into the test config; the token never enters the chat (macOS) | "The token expired, log in again" |
+| [`iwiki-sync`](skills/iwiki-sync/SKILL.md) | Publishes local Markdown docs to iWiki and skips unchanged ones | "Sync this doc to iwiki" |
+
+[`repos/`](repos) holds skills that live inside one repository: `api-create` and `code-review` for two backends, plus
+`component-sql-generator`, `data-fetch-backend` and `data-fetch-checklist`. `install.sh` does not install these; copy
+the ones you want into your project's skills folder.
+
 How they fit together:
 
 ```text
@@ -70,6 +89,9 @@ slow or failing endpoint ──→ cls-alert-check / trace-diagnosis ──→ d
 | `api-test-cases` | Node.js; Playwright for screenshots | none; each test folder has its own `run_profiles.local.json` |
 | `wecom-sheet-fill` | `playwright-cli` and a WeCom login | none |
 | `trace-diagnosis` | SkyWalking; Go for the load test | none |
+| `opinion-db-query`, `custom-summary-trace` | Python packages named by the script, uv, `bq`, `mysql` | `config/credentials.env` in the `opinion-db-query` folder (git-ignored) |
+| `browser-token-fill` | macOS, Chrome | `config/environments.local.json` in its folder (git-ignored) |
+| `iwiki-sync` | Playwright and an iWiki login | none |
 
 The first time you use a skill that needs settings, the agent tells you what to create. Example files are in each
 skill's `config/` folder. `./install.sh --check` shows which tools you have.

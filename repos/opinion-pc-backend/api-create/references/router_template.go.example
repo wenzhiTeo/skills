@@ -1,0 +1,30 @@
+// ============================================================
+// Router 注册示例
+// 文件位置: router/router.go
+// 参考接口: dimension_volume_trend
+// ============================================================
+
+// 在 router/router.go 的对应模块路由组中添加:
+
+// 不带缓存
+pcApi.POST("/safety_weekly_report/dimension_volume_trend", safety_weekly_report.GetDimensionVolumeTrend)
+
+// 带缓存（推荐用于查询类接口）
+pcApi.POST("/safety_weekly_report/dimension_volume_trend", routeCache.CacheByRequestBody(10*time.Minute), safety_weekly_report.GetDimensionVolumeTrend)
+
+// ============================================================
+// Router 规范要点:
+// 
+// 1. URL 命名: 使用 snake_case，如 /module/function_name
+// 2. 请求方法:
+//    - GET: 简单查询（参数少）
+//    - POST: 复杂查询（参数多、有 body）
+// 3. 缓存策略:
+//    - 查询类接口建议加缓存: routeCache.CacheByRequestBody(时长)
+//    - 写入类接口不加缓存
+// 4. 路由分组:
+//    - pcApi: /api/v1/opinion_pc/...
+//    - 根据模块划分子路由组
+// 5. 导入 Controller 包:
+//    import "dashboard-backend/controller/safety_weekly_report"
+// ============================================================

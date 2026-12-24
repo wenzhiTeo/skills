@@ -1,0 +1,50 @@
+// ============================================================
+// Controller 模板示例
+// 文件位置: controller/{module}/{function_name}.go
+// 参考接口: hotspot hashtag list
+// ============================================================
+package hashtag
+
+import (
+	"dashboard-backend/common/request"
+	"dashboard-backend/pkg/app"
+	e "dashboard-backend/pkg/errcode"
+	"dashboard-backend/services/hotspot/hashtag"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+// List 获取话题列表
+func List(c *gin.Context) {
+	var (
+		appG = app.Gin{C: c}
+		req  request.HotspotHashtagListRequest
+	)
+
+	// 参数绑定与校验
+	httpCode, errCode := app.BindAndValid(c, &req)
+	if errCode != e.SUCCESS {
+		appG.Response(httpCode, errCode, nil, nil)
+		return
+	}
+
+	// 调用 Service
+	result, code := hashtag.List(c, req)
+	if code != e.SUCCESS {
+		appG.Response(http.StatusInternalServerError, code, nil, nil)
+		return
+	}
+	appG.Response(http.StatusOK, code, result, nil)
+}
+
+// ============================================================
+// Controller 规范要点:
+// 
+// 1. 包名与目录对应: controller/{module} -> package {module}
+// 2. 导入顺序: 标准库 -> 项目包 -> 第三方包
+// 3. 使用 app.BindAndValid 进行参数校验
+// 4. 使用 appG.Response 统一响应格式
+// 5. Controller 只做: 参数绑定 -> 调用 Service -> 返回响应
+// 6. 业务逻辑全部放到 Service 层
+// ============================================================

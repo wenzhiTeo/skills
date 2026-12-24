@@ -1,0 +1,60 @@
+// ============================================================
+// Request 模板示例
+// 文件位置: common/request/{module}.go
+// 参考接口: dimension_volume_trend
+// ============================================================
+package request
+
+// GetDimensionVolumeTrendRequest 分维度声量趋势接口请求参数
+type GetDimensionVolumeTrendRequest struct {
+	// 嵌入公共筛选参数（如果有）
+	SafetyWeeklyFilterRequest
+
+	// 分组维度（必填）: language(分语种) | channel(分渠道) | category(分举报类型) | subcategory(分子话题)
+	GroupBy string `json:"group_by" validate:"required,oneof=language channel category subcategory" label:"分组维度"`
+
+	// TopN 配置（可选）: 饼图/折线图展示前 N 个维度，其余归入 "Others"，默认值见 service 层
+	TopN int `json:"top_n" validate:"omitempty,min=1,max=100" label:"TopN数量"`
+}
+
+// ============================================================
+// Request 规范要点:
+// 
+// 1. 结构体命名: {FunctionName}Request
+// 2. JSON tag: 使用 snake_case
+// 3. validate tag 常用规则:
+//    - required: 必填
+//    - omitempty: 可选（不传时跳过校验）
+//    - oneof=a b c: 枚举值
+//    - min=1,max=100: 数值范围
+//    - dive: 校验数组/slice 元素
+//    - email: 邮箱格式
+//    - url: URL 格式
+// 4. label tag: 用于错误提示的中文字段名
+// 5. 公共参数可提取为嵌入结构体复用
+// 6. 每个字段加中文注释说明用途和可选值
+// ============================================================
+
+// ============================================================
+// 常见公共筛选参数结构示例
+// ============================================================
+
+// Game 游戏参数（公共）
+type Game struct {
+	EditionUnifiedId string `json:"edition_unified_id" validate:"required" label:"游戏统一ID"`
+	EntityType       string `json:"entity_type" validate:"required,oneof=mobile pc" label:"实体类型"`
+	IdType           string `json:"id_type" validate:"required,oneof=unified_id game_id" label:"ID类型"`
+}
+
+// Date 日期参数（公共）
+type Date struct {
+	StartTime string `json:"start_time" validate:"required" label:"开始时间"`
+	EndTime   string `json:"end_time" validate:"required" label:"结束时间"`
+	DateType  string `json:"date_type" validate:"omitempty,oneof=daily weekly monthly" label:"日期类型"`
+}
+
+// Pagination 分页参数（公共）
+type Pagination struct {
+	Page     int `json:"page" validate:"omitempty,min=1" label:"页码"`
+	PageSize int `json:"page_size" validate:"omitempty,min=1,max=1000" label:"每页条数"`
+}

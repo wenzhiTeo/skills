@@ -1,0 +1,106 @@
+// ============================================================
+// Response 模板示例
+// 文件位置: common/response/{module}.go
+// 参考接口: gaming_content_trends materials list
+// ============================================================
+package response
+
+// ============================================================
+// ⚠️ 重要背景：BQSelect / Select 返回 []map[string]string
+//
+// 所有数据库查询结果的值都是 Go string 类型。因此 Response 结构体
+// 的字段类型需要与 Service 层的转换逻辑配合：
+//
+// | 数据库类型           | Response 字段类型 | Service 层转换方式                    |
+// |---------------------|------------------|--------------------------------------|
+// | STRING（单值）       | string           | 直接赋值 row["col"]                   |
+// | STRING（多值聚合）   | []string         | utils.SplitToArray(row["col"])       |
+// | ARRAY<STRING>（聚合）| []string         | utils.SplitToArray(row["col"])       |
+// | INT64 / 数值        | int64            | utils.ParseInt64(row["col"])         |
+// | TIMESTAMP（格式化）  | string           | SQL 层 FORMAT_TIMESTAMP 后直接赋值    |
+// ============================================================
+
+// {Module}ListResponse 列表响应（包含分页）
+type {Module}ListResponse struct {
+	Total int            `json:"total"`
+	List  []{Module}Item `json:"list"`
+}
+
+// {Module}Item 列表项
+type {Module}Item struct {
+	// ---- 单值字符串字段 ----
+	// SQL 聚合: MAX(col) AS col
+	// Service: 直接赋值 row["col"]
+	Id      string `json:"id"`
+	Title   string `json:"title"`
+	LogoUrl string `json:"logo_url"`
+
+	// ---- 多值数组字段（STRING 列聚合）----
+	// SQL 聚合: ARRAY_TO_STRING(ARRAY_AGG(DISTINCT col IGNORE NULLS), ',') AS col
+	// Service: utils.SplitToArray(row["col"])
+	Type    []string `json:"type"`
+	Channel []string `json:"channel"`
+
+	// ---- 多值数组字段（ARRAY<STRING> 列聚合）----
+	// SQL 聚合: 两层 SELECT（见 db_guide Skill）
+	//   内层: ARRAY_CONCAT_AGG(col) AS col_arr
+	//   外层: ARRAY_TO_STRING(ARRAY(SELECT DISTINCT c FROM UNNEST(col_arr) AS c WHERE c IS NOT NULL), ',') AS col
+	// Service: utils.SplitToArray(row["col"])
+	Countries []string `json:"countries"`
+	Category  []string `json:"category"`
+
+	// ---- 数值字段 ----
+	// SQL 聚合: SUM(SAFE_CAST(col AS INT64)) AS col  或  MAX(col) AS col
+	// Service: utils.ParseInt64(row["col"])
+	LikeCount    int64 `json:"like_count"`
+	ViewCount    int64 `json:"view_count"`
+	CommentCount int64 `json:"comment_count"`
+	Days         int64 `json:"days"`
+
+	// ---- 时间字段 ----
+	// SQL 聚合: FORMAT_TIMESTAMP('%Y-%m-%d %H:%M:%S', MIN(col)) AS col
+	// Service: 直接赋值 row["col"]（SQL 层已格式化为字符串）
+	FirstSeen string `json:"first_seen"`
+	LastSeen  string `json:"last_seen"`
+}
+
+// ============================================================
+// Response 规范要点:
+//
+// 1. 结构体命名:
+//    - 列表响应: {Module}ListResponse（含 Total + List）
+//    - 列表项:   {Module}Item
+//    - 详情响应: {Module}DetailResponse
+//
+// 2. JSON tag: 使用 snake_case，与数据库字段名保持一致
+//
+// 3. 字段类型选择（关键！）:
+//    - 单值文本 → string
+//    - 多值/数组 → []string（不是 string！）
+//    - 数值     → int64（不是 string！）
+//    - 时间     → string（SQL 层已格式化）
+//    - 布尔     → bool
+//
+// 4. ⚠️ 不要全部用 string:
+//    BQSelect 返回的虽然全是 string，但 Response 应使用语义正确的类型，
+//    在 Service 层做转换（utils.SplitToArray / utils.ParseInt64）。
+//    这样前端拿到的 JSON 类型是正确的（数组是 []、数字是 number）。
+//
+// 5. 空值处理:
+//    - []string 字段: 初始化为 []string{}（非 nil），确保 JSON 序列化为 [] 而非 null
+//    - int64 字段: 零值即为 0，无需特殊处理
+//
+// 6. Service 层转换模板:
+//
+//    item := response.{Module}Item{
+//        Id:    row["id"],     // 直接赋值
+//        Title: row["title"],  // 直接赋值
+//    }
+//    // 数组字段
+//    item.Type = utils.SplitToArray(row["type"])
+//    item.Countries = utils.SplitToArray(row["countries"])
+//    // 数值字段
+//    item.LikeCount = utils.ParseInt64(row["like_count"])
+//    item.Days = utils.ParseInt64(row["days"])
+//
+// ============================================================

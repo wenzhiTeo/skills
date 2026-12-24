@@ -10,6 +10,8 @@ __pycache__/
 connections.json
 topics.json
 user-rules.md
+iwiki_mapping.json
+skills/browser-token-fill/output/
 
 # Generated reports
 screenshots/

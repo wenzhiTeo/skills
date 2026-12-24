@@ -4,20 +4,25 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
+from _newman_pass import load_run, newman_failure_summary
 from _profiles import (
     check_env_fixtures,
     env_fixture_vars,
     format_fixture_vars,
     format_preflight_report,
+    fresh_stage_b_report,
     load_profiles,
     parse_only,
     preflight_profiles,
     profile_to_newman_env_vars,
     redact_cmd,
+    stage_b_report_is_for,
 )
 from _workdir import resolve_workdir
 
@@ -34,6 +39,11 @@ def parse_args():
         help="环境 id：test,pre,prod。指定后只跑这些（忽略 enabled）；省略则跑所有已填 baseUrl 的环境",
     )
     p.add_argument("--skip-newman", action="store_true")
+    p.add_argument(
+        "--reuse-stage-b",
+        action="store_true",
+        help="阶段 B 刚跑过的那个环境直接用它的结果，其余环境照常跑",
+    )
     p.add_argument("--skip-capture", action="store_true")
     p.add_argument("--skip-inject", action="store_true")
     p.add_argument(
@@ -159,7 +169,17 @@ def main():
         html_path = postman / f"report-{pid}.html"
         unified_path = postman / f"test-report-{pid}.html"
         print(f"\n▶ [{pid}] {prof.get('label', '')} → {prof['xmind_slot']}")
-        if not args.skip_newman:
+        if args.reuse_stage_b and not args.skip_newman and fresh_stage_b_report(base, prof):
+            b_json = postman / "newman-report.json"
+            ran_at = time.strftime("%m-%d %H:%M", time.localtime(b_json.stat().st_mtime))
+            print(f"  ♻️  [{pid}] 直接用阶段 B {ran_at} 的结果，不重跑")
+            shutil.copyfile(b_json, postman / f"newman-report-{pid}.json")
+            html_path.unlink(missing_ok=True)   # 上一轮的原生报告，和这份结果对不上
+            reason = newman_failure_summary(load_run(b_json))
+            if reason:
+                print(f"  ⚠️  [{pid}] 阶段 B 未全部通过（{reason}）")
+                newman_failed.append(pid)
+        elif not args.skip_newman:
             # 统一风格报告是阶段 D 的截图源，因此每个环境都要落 JSON；
             # 原生 report-<pid>.html 仍保留作兼容存档。
             cmd = [
@@ -189,24 +209,20 @@ def main():
                         f"   请查看上方 newman 输出"
                     )
         elif not html_path.is_file() and not unified_path.is_file():
-            # --skip-newman 且单环境时，允许复用阶段 B 产出的 test-report.html / newman-report.json
-            stage_b_html = postman / "test-report.html"
-            stage_b_json = postman / "newman-report.json"
-            if len(profiles) == 1 and (stage_b_html.is_file() or stage_b_json.is_file()):
-                if stage_b_json.is_file():
-                    label = args.env_label or prof.get("label") or pid
-                    run([
-                        sys.executable, str(SCRIPTS_DIR / "build_test_report.py"),
-                        "--workdir", str(base),
-                        "--json", "postman/newman-report.json",
-                        "--output", f"postman/test-report-{pid}.html",
-                        "--env-label", label,
-                    ], base)
-                else:
-                    unified_path.write_bytes(stage_b_html.read_bytes())
-                    print(f"  ♻️  复用阶段 B 报告 → {unified_path.relative_to(base)}")
-            else:
-                sys.exit(f"❌ [{pid}] 缺报告文件（report-{pid}.html / test-report-{pid}.html）")
+            # --skip-newman 时允许复用阶段 B 的 newman-report.json，但必须确实是这个环境跑出来的
+            if not stage_b_report_is_for(base, prof):
+                sys.exit(
+                    f"❌ [{pid}] 缺报告文件（report-{pid}.html / test-report-{pid}.html），"
+                    f"阶段 B 的报告也不是这个环境跑的；去掉 --skip-newman / --reuse 重跑"
+                )
+            label = args.env_label or prof.get("label") or pid
+            run([
+                sys.executable, str(SCRIPTS_DIR / "build_test_report.py"),
+                "--workdir", str(base),
+                "--json", "postman/newman-report.json",
+                "--output", f"postman/test-report-{pid}.html",
+                "--env-label", label,
+            ], base)
 
         # 统一风格 HTML 报告：人读主交付物 + 阶段 D 的截图源
         json_rel = f"postman/newman-report-{pid}.json"

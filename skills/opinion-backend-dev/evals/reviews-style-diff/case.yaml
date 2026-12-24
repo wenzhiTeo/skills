@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: reviews-style-diff
+expected_outcome: |
+  指出写死 730 天、忽略错误、手动 StatsLog、泛型不能用、表名硬编码、SQL 注释、LIMIT 无 ORDER BY、参数未转小写和空切片等；先结论后问题。

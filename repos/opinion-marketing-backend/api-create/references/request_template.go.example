@@ -1,0 +1,51 @@
+// ============================================================
+// Request 模板示例
+// 文件位置: common/request/{module}.go
+// 参考接口: hotspot hashtag list
+// ============================================================
+package request
+
+// HotspotHashtagListRequest 话题列表请求参数
+type HotspotHashtagListRequest struct {
+	// 嵌入公共时间筛选参数
+	CommonDateTimeFilter
+
+	// 嵌入公共分页参数
+	CommonPageFilter
+
+	// 嵌入公共排序参数
+	CommonSortFilter
+
+	// 数据来源: tiktok | exolyt
+	Source string `json:"source" validate:"required,oneof=tiktok exolyt" label:"数据来源"`
+
+	// 国家代码（"all" 表示全球）
+	Country string `json:"country" validate:"omitempty" label:"国家"`
+
+	// 时间范围: today | last_7_days | last_30_days
+	TimeRange string `json:"time_range" validate:"omitempty,oneof=today last_7_days last_30_days" label:"时间范围"`
+
+	// 分类
+	Category string `json:"category" validate:"omitempty" label:"分类"`
+}
+
+// ============================================================
+// Request 规范要点:
+// 
+// 1. 结构体命名: {FunctionName}Request
+// 2. JSON tag: 使用 snake_case
+// 3. validate tag 常用规则:
+//    - required: 必填
+//    - omitempty: 可选（不传时跳过校验）
+//    - oneof=a b c: 枚举值
+//    - min=1,max=100: 数值范围
+//    - dive: 校验数组/slice 元素
+//    - email: 邮箱格式
+//    - url: URL 格式
+// 4. label tag: 用于错误提示的中文字段名
+// 5. 公共参数可提取为嵌入结构体复用:
+//    - CommonDateTimeFilter: 公共时间筛选（StartTime, EndTime, DateType）
+//    - CommonPageFilter: 公共分页（Page, PageSize）
+//    - CommonSortFilter: 公共排序（SortField, SortOrder）
+// 6. 每个字段加中文注释说明用途和可选值
+// ============================================================

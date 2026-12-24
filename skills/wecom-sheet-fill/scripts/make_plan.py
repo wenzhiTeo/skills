@@ -15,6 +15,10 @@
       --url "https://doc.weixin.qq.com/sheet/..." \
       --locate --block "订单列表" --out /abs/path/plan.json
 
+    # 多个环境都要填：一份 plan 一次写完，不要分环境跑两轮
+    python3 make_plan.py --workdir docs/orders --env test,pre \
+      --url "https://doc.weixin.qq.com/sheet/..." --start-row 76 --out /abs/path/plan.json
+
 默认列映射（可通过参数覆盖）：
     test → C（勾选）/ D（截图），默认写入 B 列用例描述
     pre  → E（勾选）/ F（截图），默认不重复写 A/B 列（增量补填）
@@ -52,7 +56,7 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--block", default="", help="配合 --locate：需求名称关键字，只在该需求的行块里找（step id 跨需求重复时必填）")
     p.add_argument("--scan-from", type=int, default=3, help="配合 --locate：从第几行开始扫（默认 3，跳过两行表头）")
-    p.add_argument("--env", default="test", choices=("test", "pre", "prod"), help="环境名（默认 test）")
+    p.add_argument("--env", default="test", help="环境：test / pre / prod，多个用逗号分隔（默认 test）")
     p.add_argument("--title", default="", help="可选：写入 A<start-row> 的需求名称")
     p.add_argument("--out", required=True, help="输出 plan.json 路径")
     p.add_argument("--session", default="wxdoc", help="playwright-cli 会话名（默认 wxdoc）")
@@ -69,7 +73,14 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="按 newman-report(-<env>).json 结果决定是否勾选（仅 PASS 勾 true，FAIL 勾 false）",
     )
-    return p.parse_args()
+    args = p.parse_args()
+    args.envs = list(dict.fromkeys(e.strip() for e in args.env.split(",") if e.strip()))
+    bad = [e for e in args.envs if e not in ENV_COL_MAP]
+    if bad or not args.envs:
+        p.error(f"--env 只支持 {' / '.join(ENV_COL_MAP)}（逗号分隔），收到 {args.env!r}")
+    if len(args.envs) > 1 and (args.check_col or args.img_col):
+        p.error("--check-col / --img-col 只能配合单个 --env")
+    return args
 
 
 def extract_step_id(name: str) -> str:
@@ -77,12 +88,15 @@ def extract_step_id(name: str) -> str:
     return m.group(1) if m else name.strip()
 
 
-def load_step_pass_map(workdir: Path, env: str) -> dict[str, bool]:
+def load_step_pass_map(workdir: Path, env: str, allow_stage_b: bool = True) -> dict[str, bool]:
+    """allow_stage_b：没有该环境的报告时，是否用阶段 B 的 newman-report.json（文件名不带环境）。"""
     postman = workdir / "postman"
-    candidates = [postman / f"newman-report-{env}.json", postman / "newman-report.json"]
+    candidates = [postman / f"newman-report-{env}.json"]
+    if allow_stage_b:
+        candidates.append(postman / "newman-report.json")
     report_path = next((p for p in candidates if p.is_file()), None)
     if not report_path:
-        sys.exit(f"❌ --respect-result 找不到 Newman JSON 报告（检查了 {[p.name for p in candidates]}）")
+        sys.exit(f"❌ [{env}] --respect-result 找不到 Newman JSON 报告（检查了 {[p.name for p in candidates]}）")
     raw = json.loads(report_path.read_text(encoding="utf-8"))
     run = raw.get("run", raw)
     result: dict[str, bool] = {}
@@ -117,9 +131,7 @@ def locate_rows(args: argparse.Namespace, step_ids: list[str]) -> dict[str, int]
 
     fs.SESSION = args.session
     fs.PLAN_URL = args.url
-    if fs.file_chooser_open():
-        fs.reset_tab()
-    fs.ensure_sheet(args.url)
+    fs.prepare_sheet(args.url)
     print(f"🔎 扫描表格 {args.title_col.upper()}/{args.desc_col.upper()} 列（从第 {args.scan_from} 行起）…")
     rows = fs.scan_rows(args.title_col, args.desc_col, start=args.scan_from)
     mapping, problems = fs.match_rows(rows, step_ids, args.block)
@@ -127,6 +139,22 @@ def locate_rows(args: argparse.Namespace, step_ids: list[str]) -> dict[str, int]
         sys.exit("❌ 定位失败：\n  " + "\n  ".join(problems))
     print("   定位结果：" + "，".join(f"{sid}→{mapping[sid]}" for sid in step_ids))
     return mapping
+
+
+def collect_images(workdir: Path, env: str, step_ids: list[str]) -> dict[str, str]:
+    """{step id: 截图绝对路径}；缺任何一张直接退出。"""
+    shots_dir = workdir / "postman" / "screenshots" / env
+    manifest_path = shots_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+    paths = {sid: (shots_dir / (manifest.get(sid, {}).get("file") or f"{sid}.png")).resolve() for sid in step_ids}
+    missing = [f"{sid} ({p})" for sid, p in paths.items() if not p.is_file()]
+    if missing:
+        sys.exit(
+            f"❌ [{env}] 缺少 {len(missing)} 张截图（先跑 tc2postman run --stage html,shots --only {env}）：\n  "
+            + "\n  ".join(missing[:10])
+            + ("\n  …" if len(missing) > 10 else "")
+        )
+    return {sid: str(p) for sid, p in paths.items()}
 
 
 def main() -> None:
@@ -148,24 +176,25 @@ def main() -> None:
     if not cases:
         sys.exit(f"❌ {col_path} 中没有任何 case")
 
-    default_check, default_img = ENV_COL_MAP[args.env]
     title_col = args.title_col.upper()
     desc_col = args.desc_col.upper()
-    check_col = (args.check_col or default_check).upper()
-    img_col = (args.img_col or default_img).upper()
+    cols_of = {
+        env: ((args.check_col or ENV_COL_MAP[env][0]).upper(), (args.img_col or ENV_COL_MAP[env][1]).upper())
+        for env in args.envs
+    }
 
-    write_desc = False if args.no_desc else (True if args.with_desc else args.env == "test")
+    write_desc = False if args.no_desc else (True if args.with_desc else "test" in args.envs)
     if args.locate:
         write_desc = False   # 行就是靠描述列对上的，不再重写
-    pass_map = load_step_pass_map(workdir, args.env) if args.respect_result else {}
-
-    shots_dir = workdir / "postman" / "screenshots" / args.env
-    manifest_path = shots_dir / "manifest.json"
-    manifest: dict[str, dict] = (
-        json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
-    )
+    pass_maps = {
+        # 多环境时阶段 B 的报告只当 test 用，避免拿 test 的结果给 pre / prod 打勾
+        env: load_step_pass_map(workdir, env, allow_stage_b=env == "test" or len(args.envs) == 1)
+        for env in (args.envs if args.respect_result else [])
+    }
 
     step_ids = [extract_step_id(c["name"]) for c in cases]
+    # 截图先查齐再去读线上表格，缺图时不白等
+    images = {} if args.skip_images else {env: collect_images(workdir, env, step_ids) for env in args.envs}
     if args.locate:
         row_of = locate_rows(args, step_ids)
     else:
@@ -185,29 +214,17 @@ def main() -> None:
     # 2) 勾选（放在图片前，避免被 reload 拖慢）
     checkbox_ranges: list[str] = []
     if not args.skip_check:
-        for c in cases:
-            sid = extract_step_id(c["name"])
-            checked = pass_map.get(sid, True) if args.respect_result else True
-            items.append({"cell": f"{check_col}{row_of[sid]}", "check": checked})
-        checkbox_ranges.extend(contiguous_ranges(check_col, rows_sorted))
+        for env in args.envs:
+            check_col = cols_of[env][0]
+            for sid in step_ids:
+                checked = pass_maps[env].get(sid, True) if args.respect_result else True
+                items.append({"cell": f"{check_col}{row_of[sid]}", "check": checked})
+            checkbox_ranges.extend(contiguous_ranges(check_col, rows_sorted))
 
     # 3) 图片（do_image 每张会 reload，统一放最后）
-    if not args.skip_images:
-        missing: list[str] = []
-        for c in cases:
-            sid = extract_step_id(c["name"])
-            fname = manifest.get(sid, {}).get("file") or f"{sid}.png"
-            img = (shots_dir / fname).resolve()
-            if not img.is_file():
-                missing.append(f"{sid} ({img})")
-            else:
-                items.append({"cell": f"{img_col}{row_of[sid]}", "image": str(img)})
-        if missing:
-            sys.exit(
-                f"❌ 缺少 {len(missing)} 张截图（目录 {shots_dir}）：\n  "
-                + "\n  ".join(missing[:10])
-                + ("\n  …" if len(missing) > 10 else "")
-            )
+    for env, paths in images.items():
+        for sid in step_ids:
+            items.append({"cell": f"{cols_of[env][1]}{row_of[sid]}", "image": paths[sid]})
 
     plan: dict = {
         "url": args.url,
@@ -224,16 +241,17 @@ def main() -> None:
     print(f"✅ 已生成 {out_path}")
     contiguous = end_row - start_row + 1 == len(cases)
     rows_txt = f"{start_row} ~ {end_row}" if contiguous else ", ".join(contiguous_ranges("", rows_sorted))
-    print(f"   环境：{args.env} | 行号：{rows_txt}（{len(cases)} 条）| 单元格数：{len(items)}")
+    print(f"   环境：{', '.join(args.envs)} | 行号：{rows_txt}（{len(cases)} 条）| 单元格数：{len(items)}")
     cols = []
     if args.title:
         cols.append(f"{title_col}{start_row}=需求名称")
     if write_desc:
         cols.append(f"{desc_col}=描述")
-    if not args.skip_check:
-        cols.append(f"{check_col}=勾选")
-    if not args.skip_images:
-        cols.append(f"{img_col}=截图")
+    for env in args.envs:
+        if not args.skip_check:
+            cols.append(f"{cols_of[env][0]}={env} 勾选")
+        if not args.skip_images:
+            cols.append(f"{cols_of[env][1]}={env} 截图")
     print("   列映射：" + "，".join(cols))
     if checkbox_ranges:
         print(f"   自动补复选框区间：{', '.join(checkbox_ranges)}")

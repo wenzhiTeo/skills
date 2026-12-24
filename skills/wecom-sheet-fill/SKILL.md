@@ -17,9 +17,12 @@ playwright-cli -s=wxdoc open "<表格链接>" --headed --persistent
 ```
 
 用户在弹出的窗口里用企业微信扫码登录。登录状态存在持久化 profile 里，之后不用再扫。
+脚本报「会话 wxdoc 没打开」就是这一步没做或窗口被关了，重新运行上面的命令。
 内置浏览器（Claude Browser）和这个窗口登录不互通，且不能上传本地文件，**插图只能走 playwright-cli**。
 
 ## 流程
+
+**先确认这次要填哪些环境的列，再生成 plan**。多个环境放进同一份 plan（`--env test,pre`），预览和写入各跑一次；分环境跑两轮会把加载、预览、补复选框都重复一遍。用户没说要填哪些环境就先问；某个环境还没有截图，就先问用户是补跑还是这几列留空。
 
 1. **读表**（优先用内置 `inspect` 子命令，一步读表头 + 定位首个空行 + 检查复选框状态）：
    ```bash
@@ -37,8 +40,8 @@ playwright-cli -s=wxdoc open "<表格链接>" --headed --persistent
        --title "【项目名】需求名称" \
        --out /abs/path/plan.json
      ```
-     补填 `pre`/`prod` 时只需换 `--env pre`（默认跳过 A/B 描述，只填 E/F 或 G/H）。
-   - **已有行补列**：把 `--start-row` 换成 `--locate`，再用 `--block` 给出 A 列需求名称里的关键字：
+     几个环境都要填就写 `--env test,pre`（或 `test,pre,prod`），列各归各的。以后单独补 `pre`/`prod` 用 `--env pre`（跳过 A/B 描述，只填 E/F 或 G/H），行号用下面的 `--locate` 找。
+   - **已有行补列**：**一律用 `--locate`，不要凭「从第 N 行起连续」手填行号**（中间插过行就会写错行）。把 `--start-row` 换成 `--locate`，再用 `--block` 给出 A 列需求名称里的关键字：
      ```bash
      python3 $SKILL/scripts/make_plan.py \
        --workdir docs/<模块> --env pre \
@@ -47,7 +50,7 @@ playwright-cli -s=wxdoc open "<表格链接>" --headed --persistent
      ```
      脚本会读线上表格（需要 wxdoc 会话已登录），打印 `C-01→5，C-02→6…`。行不必连续，`checkbox_ranges` 按连续段自动拆分。
      有找不到的 step，或同一个 step id 出现在多行（不同需求的用例都叫 `[C-01]` 时常见，所以**建议总是带 `--block`**），脚本会直接报错退出，不会猜。
-   - 截图来源：`api-test-cases` 的 `run --stage shots --only <env>`，从已有 HTML 报告切图，不重跑 Newman。
+   - 截图来源：`api-test-cases` 的 `run --stage html,shots --only test,pre --reuse`；报告已有时只用 `--stage shots`，不重跑 Newman。
    - 手写格式示例：
 
    ```json
@@ -67,8 +70,8 @@ playwright-cli -s=wxdoc open "<表格链接>" --headed --persistent
    - `check`：复选框，`true` 勾上 / `false` 取消
    - `image`：本地图片绝对路径（png/jpg/gif/webp），插为**单元格图片**
 3. **预览**：`python3 fill_sheet.py plan.json --dry-run`，把每格现状（含复选框格式缺失告警）和计划动作给用户看，确认行号没错。
-4. **写入**：`python3 fill_sheet.py plan.json`。耗时主要取决于图片数量和网络；文字与勾选使用条件等待，图片上传后优先用画布非纯白像素采样快速验证（未检出时自动回退 `image_present` 兜底）。
-5. **核对**：重新截图（或让用户在自己浏览器刷新）确认文字、勾选、图片都在。
+4. **写入**：`python3 fill_sheet.py plan.json`。耗时主要取决于图片数量，实测 9 张图加 9 个勾选约 165 秒（2026-12-23），图多时放后台跑；文字与勾选使用条件等待，图片上传后优先用画布非纯白像素采样快速验证（未检出时自动回退 `image_present` 兜底）。
+5. **核对**：`python3 fill_sheet.py shots plan.json <输出目录>`，每个图片列的首、末两格各截一张，**逐张看过**再说填好了。一屏放不下 A–H 列，只截一张会漏掉右边的列（如 F 列的 Pre 截图）。
 
 ## 默认不覆盖
 
@@ -91,6 +94,7 @@ playwright-cli -s=wxdoc open "<表格链接>" --headed --persistent
 | 空行没有复选框（2026-12-03） | 复选框是**单元格数据验证格式**，新空行不继承。批量补：名称框输入 `C44:C75`（实测**可以**选中区间）→「数据」页签 → 点 `button "复选框"` → 弹「设置数据验证」，确认范围/类型 → 确定。之后 `check` 才能点格子中心打勾 |
 | 「插入」页签点不准（2026-12-03） | 页面有多个「插入」文字（顶部页签 + 「开始」工具栏下拉按钮），`getByText('插入').first()` 会点错；且存在渲染在屏幕外（`x ≈ -10000`）的同名按钮节点，Playwright 的 `visible` 过滤仍把它们算可见。脚本改为**按坐标点顶部页签**（`y < 110`）并按 `0 < x < 600` 筛真正在视口内的按钮 |
 | 连续插图第二张必失败（2026-12-03） | 每插完一张，页面残留上传/覆盖确认状态，下一格点「单元格图片」既不弹文件选择器也不弹确认。`do_image` 改为**每格插图前 `reload` 一次**，实测可连续插入 30+ 张；配合上面的页签定位，一次跑完 32 张图 |
+| 扫描时 `A2` 超时（2026-12-23） | 表头和需求名称可能是纵向合并格，跳到非左上角的格子时等不到名称框变成目标格号，5 秒超时。`scan_rows` 改为只看名称框：停在同列更靠上的格子就当合并格，按空处理 |
 | 复选框列判断 | dry-run 里 `当前：☐` 只说明「中心没有绿色」，**不能证明该列是复选框**。空行若是纯空白格，`check` 会报「点击后勾选状态没变」——先按上面补数据验证 |
 
 ## 失败时

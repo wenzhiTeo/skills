@@ -1,0 +1,10 @@
+{
+  "origins": {
+    "test": "https://<test-domain>",
+    "pre": "https://<pre-domain>",
+    "prod": "https://<prod-domain>"
+  },
+  "api_prefix": "/api/v1/<service>",
+  "check_path": "buildinfo",
+  "page_path": "/<page-that-calls-the-api>"
+}

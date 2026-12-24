@@ -22,11 +22,11 @@ description: 接口测试从写用例到出报告：根据 PRD 或接口代码�
 | 用户说 | 阶段 | 前置文件 | 行为 |
 |--------|------|----------|------|
 | 给这个 PRD 写测试用例 / 测试先行 / 给这几个接口出冒烟用例（只要用例，不跑） | 起草 | PRD 或接口代码 | 按 [case-drafting.md](references/case-drafting.md) 选视角 → 写 `test_cases.md` → **门 1** → 停；用户要跑再进 A |
-| 转 postman / 跑 newman / 出测试报告 | A | `test_cases.md`（没有就先起草，见门 1） | 读用例 + 代码 → 写 `cases.detailed.md`（**默认精简冒烟 15–20 条**） → **门 1** → `init` → 填 `gen_collection.py` → `check --stage sync` → `run --stage b --gen-first` |
+| 转 postman / 跑 newman / 出测试报告 | A | `test_cases.md`（没有就先起草，见门 1） | 读用例 + 代码 → 写 `cases.detailed.md`（**默认精简冒烟 15–20 条**） → **门 1**（要截图的，**门 2 的环境清单在这里一起问**）→ `init` → 完整读一遍生成的 `gen_collection.py` 再改 → `check --stage sync` → `run --stage b --gen-first` |
 | 重新跑一下 / 只重跑 | B | `postman/collection.json` | `run --stage b` → `tested.md` + **自动出 `postman/test-report.html`** |
 | 出个 xmind | C | `test_cases.tested.md` + `newman-report.json` | `run --stage c` |
 | xmind 带报告截图 / 补截图 / 只补 pre | D | `test_cases.tested.xmind` | **门 2** → `run --stage d --only <env>` → 统一报告**新样式卡片截图**嵌进 xmind（`--reuse` 可复用阶段 B 报告） |
-| 只要截图（不要 xmind） | SHOTS | `test-report*.html` 或 `newman-report*.json` | **门 2** → `run --stage shots --only <env>` → 直接从已有统一报告切图到 `postman/screenshots/<env>/`，**不重跑 Newman、不生成 xmind** |
+| 只要截图（不要 xmind） | SHOTS | 选中环境各自跑出来的报告 | **门 2** → 还没跑过的环境用 `run --stage html,shots --only test,pre --reuse` 一次跑完（阶段 B 刚跑过的 test 不会重跑）；都跑过了用 `run --stage shots --only test,pre` → 切图到 `postman/screenshots/<env>/`，**不生成 xmind**，单独 shots 不重跑 Newman |
 | 只要 HTML / 出个 html / 跑个报告 | HTML | `postman/collection.json` | `check --stage html` → `run --stage html [--only <env>]` → `postman/test-report-<env>.html`；**不依赖 B/C 产物**，不生成 xmind / 截图 |
 | 重出报告 / 统一报告 / 改了报告样式 | REPORT | `postman/newman-report.json` | `run --stage report [--env-label ...]` → 重生成 `postman/test-report.html`，**不跑测** |
 | 检查 detailed 与 collection 同步 | sync | `cases.detailed.md` | `check --stage sync` |
@@ -35,6 +35,7 @@ description: 接口测试从写用例到出报告：根据 PRD 或接口代码�
 
 - 刚跑完阶段 B、报告已有，只是要加环境标签或换样式 → `--stage report --env-label 预发布`，**不重跑**
 - 要某环境的新结果（还没跑过，或数据变了）→ `--stage html --only <env>`，**会重跑 Newman**
+- 阶段 B 刚跑过 test，还要 test + pre 两份 → `--stage html --only test,pre --reuse`，test 直接用阶段 B 的结果，只跑 pre
 - 用户说「只要 html」通常是不要 xmind / 截图，不是要重跑；B 刚跑过就先用 REPORT
 
 ## 门控（唯一出处，其他文档只链接这里）
@@ -45,10 +46,14 @@ description: 接口测试从写用例到出报告：根据 PRD 或接口代码�
   - **给的是代码**（如 `services/<mod>`）：读代码 + API 文档，起草精简版 `test_cases.md` + `cases.detailed.md`，一并请用户确认。用户只要用例、不跑时，只写 `test_cases.md`。
   - **给的是 PRD，接口还没开发**：只写 `test_cases.md`，确认后停下。没有接口就写不出 path 和断言，不要编；接口开发完再进阶段 A。
 
-**门 2 · 环境与凭证（阶段 D）**
-1. 问用户本次截图哪些环境：测试 / 预发布 / 正式（可多选）
-2. 请用户在 `run_profiles.local.json` 里，为选中环境填**远程** `baseUrl`（完整 API 前缀）和 `authorization` 或 `cookie`。AI 不得猜测 token；文件不存在就先跑 `init`
-3. 运行 `run --stage d --only <选中环境>`。预检已经内置：没填、占位符、本地地址、缺凭证都会直接报错退出，按提示让用户补完再重跑即可
+**门 2 · 环境与凭证（阶段 D / SHOTS）**
+1. **先定环境清单，再开始跑**。先 `init`，再跑 `check --stage html`（不带 `--only`；这时报缺 collection 是正常的），看哪些环境现在就能跑；再看有没有现成的登录态（只报长度和过期时间，不用加载 `browser-token-fill` 的说明）：
+   `python3 $SKILL/../browser-token-fill/scripts/fill_token.py status --check`
+   服务器确认有效、而且显示的 `baseUrl` 前缀就是本模块的（别的模块的登录态不能用），就在后面所有 `check` / `run` 上加 `--profiles $SKILL/../browser-token-fill/output/run_profiles.local.json`，不用重新登录，也不用复制进项目。文件里有正式环境，`run` **必须带 `--only`**。
+   然后问用户本次要哪些，选项写成「测试 + 预发布」「只要测试」「三个都要」，默认推荐已经能跑的那一组。用户已经点名环境的不用再问。
+2. 选中但没填、或预检报「已过期」的环境，请用户在 `run_profiles.local.json` 里填**远程** `baseUrl`（完整 API 前缀）和 `authorization` 或 `cookie`，也可以用 `browser-token-fill` skill 重新登录带入。等用户填的时候继续写用例和断言。AI 不得猜测 token，也不要去别的业务目录复制旧 token（一天左右就过期，只会得到 401）。用户说先不填的环境（常见是 prod），在回复里写明这几个环境本次没跑
+3. **选中的环境一次跑完，不要分轮**：出 xmind 用 `run --stage d --only test,pre`，只要截图用 `run --stage html,shots --only test,pre --reuse`。预检已经内置：没填、占位符、本地地址、缺凭证、token 过期都会直接报错退出
+4. 输出里出现「凭证已填好但不在 --only 里」或结尾的 `📌 … 没跑`，说明漏了环境。用户没明确说不要的，先问再收尾
 
 > **门 2 不适用于阶段 HTML**：HTML 模式不产出「可交付截图」，本地 `baseUrl` 视为阶段 B 同款自测，CLI 自动放宽本地地址拦截（**不需要** `--allow-local`）；远程地址仍要求 `authorization` / `cookie`。门 1 / 门 3 仍适用。
 
@@ -89,16 +94,16 @@ description: 接口测试从写用例到出报告：根据 PRD 或接口代码�
 
 ```bash
 python3 $SKILL/tc2postman.py init  --workdir $WD [--prefix /api/v1/orders]  # 生成 gen_collection.py、run_profiles.local.json（自动探测仓库前缀）、.gitignore
-python3 $SKILL/tc2postman.py check --workdir $WD --stage sync      # detailed ↔ collection 防漂移
+python3 $SKILL/tc2postman.py check --workdir $WD --stage sync      # detailed ↔ gen_collection.py 防漂移 + 断言脚本查未定义变量（不用先生成 collection.json）
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage b --gen-first   # gen_collection → newman → tested.md + test-report.html
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage c         # newman_to_xmind → tested.xmind（零 AI）
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage d --only test [--reuse] # 多环境截图 → tested.report.xmind（--reuse 可复用阶段 B 报告）
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage d --only pre    # 增量补环境，已有截图保留
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage b,c,d --only test
 
-# 只要截图（复用已有统一报告切图，不重跑 Newman、不出 xmind）
-python3 $SKILL/tc2postman.py check --workdir $WD --stage shots --only test
-python3 $SKILL/tc2postman.py run   --workdir $WD --stage shots --only test
+# 只要截图（不出 xmind）
+python3 $SKILL/tc2postman.py run   --workdir $WD --stage html,shots --only test,pre --reuse  # 选中环境一次跑完并切图
+python3 $SKILL/tc2postman.py run   --workdir $WD --stage shots --only test,pre       # 报告都已有：只切图，不重跑 Newman
 
 # 统一 HTML 报告（人读主交付物）
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage report          # 只重生成 test-report.html，不跑测
@@ -111,9 +116,11 @@ python3 $SKILL/tc2postman.py run   --workdir $WD --stage html --only test # → 
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage html            # 所有已填 baseUrl 的环境各出一份
 ```
 
-常用开关：`--reuse`（跳过已有产物）、`--skip-newman`（复用已有 HTML）、`--env-label`（报告环境标签）、`--allow-fail` / `--allow-local`（见门控）。
+常用开关：`--reuse`（跳过已有产物；HTML 阶段只复用阶段 B 的结果，且 `baseUrl` 相同、之后没改过用例和 fixture 才复用）、`--skip-newman`（复用已有 HTML）、`--env-label`（报告环境标签）、`--allow-fail` / `--allow-local`（见门控）。
 
-**环境选择只有一条规则**：传了 `--only` 就只跑列出的环境；不传就跑所有已填 `baseUrl` 的环境。阶段 B 取 `--only` 的第一个，未传时优先 `test`。阶段 HTML 与 D 一致。
+**环境选择只有一条规则**：传了 `--only` 就只跑列出的环境；不传就跑所有已填 `baseUrl` 的环境。阶段 B 只跑一个环境：`--only` 里有 `test` 就用 `test`，否则取第一个可用的。阶段 HTML / SHOTS 与 D 一致。
+
+**截图不会跨环境借报告**：`newman-report.json`（阶段 B）文件名不带环境，SHOTS / D 按报告里记录的 `baseUrl` 核对，是同一个环境才复用；不是就报错，按提示先跑 `--stage html --only <env>`。
 
 依赖：`npx`（Node）；阶段 D 还需要 `pip install playwright && playwright install chromium`。**统一 HTML 报告与阶段 HTML 都不需要 Playwright**（报告为单文件静态 HTML，浏览器直接打开）。
 

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: explains-cte-403
+expected_outcome: |
+  说明是 CTE 定义丢失，指出丢弃 CTE 的函数和正确做法；不改代码。

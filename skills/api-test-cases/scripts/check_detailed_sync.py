@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Check cases.detailed.md step ids/paths vs postman collection (anti-drift)."""
+"""Check cases.detailed.md step ids/paths vs postman collection (anti-drift), and lint its test scripts."""
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import runpy
 import sys
 from pathlib import Path
 
-from _newman_parse import STEP_ID_RE, step_id_from_name
 from _workdir import resolve_workdir
+from check_scripts import check_scripts
 
 CURL_FENCE_START = re.compile(r"^```curl\s*\{[^}]*id:\s*([A-Za-z0-9-]+)")
+# 比 _newman_parse.STEP_ID_RE 宽：detailed 里允许 T-03b-2 这种多级编号
+NAME_ID_RE = re.compile(r"\[([A-Za-z]+-\d+[A-Za-z0-9-]*)\]")
 PATH_FROM_POST_RE = re.compile(
     r"curl\s+-X\s+\w+\s+'\{\{baseUrl\}\}(/[^']+)'",
     re.IGNORECASE,
@@ -23,7 +26,7 @@ def parse_args():
     p.add_argument("--workdir", default="")
     p.add_argument("--detailed", default="cases.detailed.md")
     p.add_argument("--collection", default="postman/collection.json")
-    p.add_argument("--gen", default="gen_collection.py", help="collection 缺失时从 py 解析 step 名")
+    p.add_argument("--gen", default="gen_collection.py", help="优先从它取 step（在内存里生成，不写文件）")
     return p.parse_args()
 
 
@@ -58,12 +61,12 @@ def parse_detailed_steps(text: str) -> list[tuple[str, str]]:
     return steps
 
 
-def parse_collection_steps(path: Path) -> list[tuple[str, str]]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+def parse_collection_steps(data: dict) -> list[tuple[str, str]]:
     steps: list[tuple[str, str]] = []
     for item in data.get("item", []):
         name = item.get("name", "")
-        sid = step_id_from_name(name)
+        m = NAME_ID_RE.search(name)
+        sid = m.group(1) if m else name.strip()
         url = item.get("request", {}).get("url", {})
         parts = url.get("path") or []
         if parts:
@@ -76,9 +79,19 @@ def parse_collection_steps(path: Path) -> list[tuple[str, str]]:
     return steps
 
 
-def parse_gen_collection_steps(path: Path) -> list[str]:
-    text = path.read_text(encoding="utf-8")
-    return [m.group(1) for m in STEP_ID_RE.finditer(text)]
+def collection_from_gen(path: Path) -> dict | None:
+    """执行 gen_collection.py 拿到它的 collection 变量；写文件的 main() 有 __main__ 保护，不会被触发。
+
+    不能按文本找 [step id]：console.log('[BI-02a] …') 会多算，f"[S-02{letter}]" 会漏算。
+    没有 __main__ 保护或没有 collection 变量时返回 None。
+    """
+    if "__main__" not in path.read_text(encoding="utf-8"):
+        return None
+    try:
+        collection = runpy.run_path(str(path), run_name="_sync_check").get("collection")
+    except Exception as e:  # noqa: BLE001 —— 用户脚本，什么错都可能有，报出来即可
+        sys.exit(f"❌ {path.name} 执行出错：{type(e).__name__}: {e}")
+    return json.loads(json.dumps(collection)) if isinstance(collection, dict) else None
 
 
 def compare(
@@ -134,18 +147,21 @@ def main():
     if not detailed:
         sys.exit(f"❌ {detailed_path.name} 未解析到 curl step（期望 ```curl {{id: ...}}）")
 
-    if collection_path.is_file():
-        collection = parse_collection_steps(collection_path)
-        source = collection_path.name
-    elif gen_path.is_file():
-        ids = parse_gen_collection_steps(gen_path)
-        collection = [(sid, "") for sid in ids]
-        source = f"{gen_path.name}（仅 step id，无 path）"
-        print(f"  ⚠️  无 {collection_path.name}，回退解析 {gen_path.name}")
-    else:
-        sys.exit(f"❌ 需要 {collection_path} 或 {gen_path}")
+    on_disk = json.loads(collection_path.read_text(encoding="utf-8")) if collection_path.is_file() else None
+    generated = collection_from_gen(gen_path) if gen_path.is_file() else None
+    if generated is None and on_disk is None:
+        sys.exit(f"❌ 拿不到 collection：先 python3 {gen_path.name} 生成 {args.collection}")
+    data = generated if generated is not None else on_disk
+    collection = parse_collection_steps(data)
+    source = gen_path.name if generated is not None else collection_path.name
 
     errors, warnings = compare(detailed, collection)
+
+    if generated is not None and on_disk is not None and generated != on_disk:
+        warnings.append(f"{args.collection} 是旧的，与 {gen_path.name} 不一致；跑测时带 --gen-first")
+
+    script_errors, script_warnings = check_scripts(data)
+    warnings.extend(script_warnings)
 
     print(f"🔍 sync check · {base.name}")
     print(f"  detailed : {len(detailed)} step")
@@ -156,11 +172,17 @@ def main():
     for e in errors:
         print(f"  ❌ {e}")
 
+    for e in script_errors:
+        print(f"  ❌ {e}")
+
     if errors:
         print("→ 请同步 cases.detailed.md 与 gen_collection.py，再 python3 gen_collection.py")
+    if script_errors:
+        print(f"→ 请改 {source} 里的断言脚本")
+    if errors or script_errors:
         sys.exit(1)
 
-    print("→ ✅ step id / path 与 collection 一致")
+    print("→ ✅ step id / path 与 collection 一致" + ("" if script_warnings else "，断言脚本没有未定义变量"))
     sys.exit(0)
 
 

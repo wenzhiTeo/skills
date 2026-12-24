@@ -1,0 +1,166 @@
+// ============================================================
+// Service 模板示例
+// 文件位置: services/{module}/{function_name}.go
+// 参考接口: dimension_volume_trend
+// ============================================================
+package safety_weekly_report
+
+import (
+	"dashboard-backend/common/request"
+	"dashboard-backend/common/response"
+	"dashboard-backend/pkg/database"
+	e "dashboard-backend/pkg/errcode"
+	"dashboard-backend/pkg/logging"
+	"dashboard-backend/pkg/powerGo"
+	"dashboard-backend/services/tables"
+	"fmt"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+// GetDimensionVolumeTrend 获取分维度声量趋势
+func GetDimensionVolumeTrend(c *gin.Context, req request.GetDimensionVolumeTrendRequest) (interface{}, int) {
+	startTime := time.Now()
+
+	// ==================== 1. 参数预处理 ====================
+	// 设置默认值、参数转换等
+	topN := req.TopN
+	if topN <= 0 {
+		topN = 30 // 默认值
+	}
+
+	// ==================== 2. 数据查询 ====================
+	// 2.1 简单查询示例
+	data, err := querySimpleData(c, req)
+	if err != nil {
+		logging.ErrorF(c, "[GetDimensionVolumeTrend] querySimpleData error: %v", err)
+		return nil, e.ERROR
+	}
+
+	// 2.2 并发查询示例（多个独立查询）
+	// ⚠️ 闭包写同一 struct 的不同字段时，建议改为写局部变量，Wait 后统一赋值
+	// 💡 若各闭包写的是各自独立的顶层变量（非同一 struct），则无需额外赋值
+	var (
+		trendData []response.VolumeTrendDataItem
+		pieData   []response.VolumeTrendPieDataItem
+		trendErr  error
+		pieErr    error
+	)
+
+	gt := powerGo.New()
+	gt.SetLimit(2) // 可选：限制并发数
+
+	gt.Go(func() error {
+		trendData, trendErr = queryTrendData(c, req)
+		return trendErr
+	})
+
+	gt.Go(func() error {
+		pieData, pieErr = queryPieData(c, req)
+		return pieErr
+	})
+
+	// 等待所有并发任务完成
+	if err := gt.Wait(c); err != nil {
+		logging.ErrorF(c, "[GetDimensionVolumeTrend] concurrent query error: %v", err)
+		return nil, e.ERROR
+	}
+
+	// 检查具体错误（可选，gt.Wait 已返回第一个错误）
+	if trendErr != nil {
+		logging.ErrorF(c, "[GetDimensionVolumeTrend] queryTrendData error: %v", trendErr)
+		return nil, e.ERROR
+	}
+
+	// ==================== 3. 构建响应 ====================
+	// 确保数组字段为空数组而非 nil（避免 JSON 序列化为 null）
+	result := response.DimensionVolumeTrendResponse{
+		TrendData: trendData,
+		PieData:   pieData,
+	}
+
+	// StatsLog 由 middleware/log.go 统一记录，无需手动调用
+	return result, e.SUCCESS
+}
+
+// ============================================================
+// 数据库查询示例
+// ============================================================
+
+// querySimpleData 简单查询示例
+func querySimpleData(c *gin.Context, req request.GetDimensionVolumeTrendRequest) ([]map[string]string, error) {
+	// BigQuery 查询示例
+	tableName := tables.GetBigQueryTablesName("opinion.some_table")
+
+	sql := fmt.Sprintf(`
+		SELECT 
+			dimension_value,
+			COUNT(DISTINCT user_id) as volume
+		FROM %s
+		WHERE dtstatdate BETWEEN ? AND ?
+		GROUP BY dimension_value
+		ORDER BY volume DESC
+	`, tableName)
+
+	results, err := database.BQSelect(c, database.BigQueryDB, false, 10*time.Minute, sql, req.StartTime, req.EndTime)
+	if err != nil {
+		logging.ErrorF(c, "[querySimpleData] BQSelect error: %v", err)
+		return nil, err
+	}
+
+	return results, nil
+}
+
+// queryTrendData 查询趋势数据（示例）
+func queryTrendData(c *gin.Context, req request.GetDimensionVolumeTrendRequest) ([]response.VolumeTrendDataItem, error) {
+	// 实现查询逻辑...
+	return nil, nil
+}
+
+// queryPieData 查询饼图数据（示例）
+func queryPieData(c *gin.Context, req request.GetDimensionVolumeTrendRequest) ([]response.VolumeTrendPieDataItem, error) {
+	// 实现查询逻辑...
+	return nil, nil
+}
+
+// ============================================================
+// Service 规范要点:
+// 
+// 1. 函数签名: func FuncName(c *gin.Context, req request.XxxRequest) (interface{}, int)
+//    - 返回 (数据, 错误码)，错误码使用 e.SUCCESS / e.ERROR 等
+// 
+// 2. StatsLog 由 middleware/log.go 统一记录，业务代码无需调用
+// 
+// 3. 错误处理:
+//    - 所有 err 必须检查
+//    - 记录日志: logging.ErrorF(c, "[FuncName] error: %v", err)
+//    - 返回错误码: return nil, e.ERROR
+// 
+// 4. 数据库查询:
+//    - BigQuery: database.BQSelect(c, database.BigQueryDB, false, 超时, sql, args...)
+//    - MySQL: database.Select(c, database.DatabaseDB, false, 0, sql, args...)
+//    - SQL 必须使用 ? 占位符，禁止字符串拼接
+//    - BigQuery 表名使用 tables.GetBigQueryTablesName()
+// 
+// 5. 并发查询使用 powerGo:
+//    - gt := powerGo.New()
+//    - gt.SetLimit(n) // 可选：限制并发数
+//    - gt.Go(func() error { ... })
+//    - gt.Wait(c) // 必须调用
+//    - powerGo 内置 recover，无需手动处理 panic
+//    - ⚠️ 闭包写同一 struct 的不同字段时，建议提取为局部变量，Wait 后统一赋值
+//    - 💡 若各闭包写的是各自独立的顶层变量（非同一 struct），则无需额外赋值
+// 
+// 6. 响应数组字段:
+//    - 确保数组为 []T{}（空数组），不要返回 nil（JSON 序列化为 null）
+// 
+// 7. 日志格式: [FuncName] message, key=value
+//
+// 8. 公共筛选条件 (CommFilter 模式):
+//    - 当模块内多个接口共享相同基础 WHERE 条件时，在 services/{module}/comm_filter.go 中
+//      创建 GetXxxBaseCons(filter, metric) 函数统一构建
+//    - 调用方用 cons, params := GetXxxBaseCons(&req.CommonFilter, req.Metric) 获取基础条件
+//    - 再 append 接口特有的条件（如 dimension_value IN/NOT IN）
+//    - 参考: services/ad_creative/comm_filter.go
+// ============================================================

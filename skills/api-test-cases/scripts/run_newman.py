@@ -10,7 +10,9 @@ from pathlib import Path
 
 from _profiles import (
     env_fixture_vars,
+    expired_token_issue,
     format_fixture_vars,
+    looks_placeholder,
     pick_stage_b_profile,
     profile_to_newman_env_vars,
     redact_cmd,
@@ -72,6 +74,9 @@ def _merge_env_vars(
     profile = pick_stage_b_profile(base, profiles_rel, only)
     if profile:
         pid = profile.get("id", "?")
+        expired = expired_token_issue(profile)
+        if expired and looks_placeholder(profile.get("cookie")):
+            sys.exit(f"❌ {expired}")
         try:
             fixture_pairs = env_fixture_vars(base, pid)
         except ValueError as e:

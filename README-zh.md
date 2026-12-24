@@ -7,7 +7,7 @@
 
 支持 [Claude Code](https://code.claude.com/docs/en/skills)，以及其他能加载 `SKILL.md` 目录的 agent，例如 CodeBuddy、Codex。
 
-> 这是个人项目，不是腾讯官方产品，也不代表腾讯立场。所有域名、表名和示例数据都是占位内容。
+> 这是个人项目，不是腾讯官方产品，也不代表腾讯立场。仓库里没有任何密码、token 和账号，用的时候填你自己的。
 
 ## 安装
 
@@ -45,6 +45,23 @@ cd backend-skills
 | [`cls-alert-check`](skills/cls-alert-check/SKILL.md) | 查腾讯云 CLS 日志，按你自己的规则判断告警是不是真的 | "这个告警是真的吗" 加 trace ID |
 | [`dev-knowledge`](skills/dev-knowledge/SKILL.md) | 把开发经验存成 Markdown / Obsidian 短笔记，并能搜到 | "把这个记下来" |
 
+### 来自真实项目
+
+这些是给我自己负责的项目写的，原样公开。里面提到的数据库和站点都要有账号才能进，可以当成实例来读，也可以换成你自己的名字再用。
+
+| Skill | 做什么 | 可以这么说 |
+|---|---|---|
+| [`opinion-backend-dev`](skills/opinion-backend-dev/SKILL.md) | 我在三个真实 Go 后端里怎么判断、写代码、review 和提交：原则、风格、踩过的坑 | "检查 staged changes" |
+| [`db-guide`](skills/db-guide/SKILL.md) | Go 后端写 BigQuery 的套路：Top N、筛选、KPI 环比、时区 | "这个 Top N 怎么写" |
+| [`opinion-db-query`](skills/opinion-db-query/SKILL.md) | 查舆情业务的几个库，只读；`bq-opinion`、`mysql-opinion` 是它的快捷入口 | "查一下正式库" |
+| [`custom-summary-trace`](skills/custom-summary-trace/SKILL.md) | 顺着表链路查一条 AI 总结卡在哪一步 | "例行任务为什么没产出" |
+| [`gpt-daily-report`](skills/gpt-daily-report/SKILL.md) | GPT 任务系统的日报：失败、原因、趋势 | "出今天的 GPT 日报" |
+| [`browser-token-fill`](skills/browser-token-fill/SKILL.md) | 从你自己的 Chrome 带入登录态，token 不经过对话（macOS） | "token 过期了" |
+| [`iwiki-sync`](skills/iwiki-sync/SKILL.md) | 把本地 Markdown 文档同步到 iWiki，没变的跳过 | "同步到 iwiki" |
+
+[`repos/`](repos) 里是跟着具体仓库走的 skill：两个后端各自的 `api-create`、`code-review`，以及 `component-sql-generator`、`data-fetch-backend`、`data-fetch-checklist`。
+`install.sh` 不会安装它们，需要的话复制到你项目的 skills 目录。
+
 它们怎么串起来：
 
 ```text
@@ -67,6 +84,9 @@ PRD 或接口代码 ──→ api-test-cases ──→ wecom-sheet-fill
 | `api-test-cases` | Node.js；截图还要 Playwright | 无；每个测试目录有自己的 `run_profiles.local.json` |
 | `wecom-sheet-fill` | `playwright-cli`，并登录企业微信 | 无 |
 | `trace-diagnosis` | SkyWalking；压测还要 Go | 无 |
+| `opinion-db-query`、`custom-summary-trace` | 脚本提示的 Python 包、uv、`bq`、`mysql` | `opinion-db-query` 目录下的 `config/credentials.env`（不进 git） |
+| `browser-token-fill` | macOS、Chrome | 它目录下的 `config/environments.local.json`（不进 git） |
+| `iwiki-sync` | Playwright，并登录 iWiki | 无 |
 
 第一次用到需要配置的 skill 时，agent 会告诉你要建哪些文件，示例在各 skill 的 `config/` 目录。`./install.sh --check` 可以看缺哪些工具。
 
