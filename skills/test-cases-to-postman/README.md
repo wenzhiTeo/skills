@@ -1,112 +1,114 @@
-# test-cases-to-postman · 人类速读
+# test-cases-to-postman · Quick Read for Humans
 
-> 给 AI 看的 → [SKILL.md](SKILL.md)（流程、门控、命令的唯一出处）
-> 给人看的 → 本文件：能做什么、怎么跟 AI 说、跨对话怎么续
+[English](README.md) · [中文文档](README-zh.md)
 
-## 一句话
+> For the AI → [SKILL.md](SKILL.md) (the single source for the flow, gates and commands)
+> For humans → this file: what it can do, how to ask the AI, and how to resume in a new conversation
 
-把 `test_cases.md`（人话用例）变成 **Newman 可跑的 Postman 集合 + 一份直观好看的统一 HTML 测试用例报告**；可选 **已跑测 xmind**，以及嵌进 xmind 的**多环境 Newman 报告截图**；也可以**只要一份 HTML 报告**。
+## In One Sentence
 
-| ✅ 能做 | ❌ 不做 |
+Turns `test_cases.md` (plain-language cases) into **a Postman collection Newman can run, plus one clear, unified HTML test report**. Optionally adds **an xmind of tested results** and **Newman report screenshots from several environments** embedded in the xmind. You can also ask for **just the HTML report**.
+
+| ✅ Does | ❌ Does not |
 |--------|--------|
-| 把 `test_cases.md` 细化成可执行的 step + 断言 | 从零写测试用例（上游 skill 的事） |
-| 生成 collection、跑 Newman、写 `test_cases.tested.md` | 修改原 `test_cases.md` |
-| **自动产出统一风格 HTML 报告**（白底中文、可筛选搜索、用例可展开看请求/断言/响应） | 猜你的域名 / token |
-| **一键只出 HTML 报告**（`--stage html`） | 把截图 / token 提交进 git |
-| 可选生成 `test_cases.tested.xmind` | |
-| 可选多环境截图 → `test_cases.tested.report.xmind`，可增量补环境 | |
+| Break `test_cases.md` down into runnable steps + assertions | Write test cases from scratch (that is the upstream skills' job) |
+| Generate the collection, run Newman, write `test_cases.tested.md` | Modify the original `test_cases.md` |
+| **Produce a unified HTML report automatically** (light theme, Chinese, filterable and searchable; expand a case to see request/assertions/response) | Guess your domain / token |
+| **Produce only the HTML report in one step** (`--stage html`) | Commit screenshots / tokens to git |
+| Optionally generate `test_cases.tested.xmind` | |
+| Optionally capture several environments → `test_cases.tested.report.xmind`; environments can be added later | |
 
-## 六个阶段（可以分开做，也可以跨对话）
+## Six Stages (can be run separately, or across conversations)
 
 ```
-阶段 A     跑通      test_cases.md → cases.detailed.md（你确认）→ gen_collection.py → Newman → tested.md
-阶段 B     重跑      collection 没变，服务或数据变了 → 同时自动刷新统一 HTML 报告
-阶段 C     出 xmind   tested.md → test_cases.tested.xmind（截图位先占着）
-阶段 D     截图      选环境 + 填 token → 统一报告新样式卡片截图嵌进 xmind
-阶段 HTML  只要报告  collection.json → postman/test-report-<env>.html
-阶段 REPORT 重出报告  newman-report.json → postman/test-report.html（不跑测）
+Stage A       first run     test_cases.md → cases.detailed.md (you confirm) → gen_collection.py → Newman → tested.md
+Stage B       re-run        collection unchanged, service or data changed → also refreshes the unified HTML report
+Stage C       xmind         tested.md → test_cases.tested.xmind (with placeholders for screenshots)
+Stage D       screenshots   choose environments + fill in tokens → report cards captured and embedded in the xmind
+Stage HTML    report only   collection.json → postman/test-report-<env>.html
+Stage REPORT  rebuild       newman-report.json → postman/test-report.html (runs no tests)
 ```
 
-> **统一 HTML 报告**是给人看的主交付物：`postman/test-report.html`。单文件、内联 CSS/JS、无网络依赖，双击即可打开；白色浅色主题、中文、按章节分组，状态筛选 / 分组筛选 / 关键词搜索 / 展开全部，用例卡片里可看「怎么测 / 期望」和每个 step 的请求体、断言 ✓✕、响应体。
+> **The unified HTML report** is the main deliverable for people: `postman/test-report.html`. It is a single file with inline CSS/JS and no network dependencies, so a double-click opens it. It has a light theme, is in Chinese and grouped by section, with status filters, group filters, keyword search and expand-all. Each case card shows how it is tested, what is expected, and each step's request body, assertions ✓✕ and response body.
 >
-> **阶段 D 现在也用这份新样式报告切图**：`capture_newman_report_shots.py` 按 `.step` 元素逐张截出白底中文卡片，填进表格/xmind 的都是这个样式。Newman 原生 `report-<env>.html` 保留作兼容存档（旧 panel 切图路径仍可回退）。
+> **Stage D now captures this report too**: `capture_newman_report_shots.py` captures each `.step` element as a light-themed Chinese card, and that is the style that goes into sheets and xmind files. Newman's native `report-<env>.html` is kept as a compatibility archive (the old panel capture path still works as a fallback).
 >
-> **阶段 HTML 是独立轻量入口**：不需要 `test_cases.tested.md` / `newman-report.json` / `test_cases.tested.xmind`，不生成 xmind / 截图，不需要 Playwright，本地 `baseUrl` 直接放行。用户只要 HTML 时用这个，别绕 B→C→D。
+> **Stage HTML is a separate, lightweight entry point**: it needs no `test_cases.tested.md` / `newman-report.json` / `test_cases.tested.xmind`, generates no xmind or screenshots, needs no Playwright, and accepts a local `baseUrl`. If you only want HTML, use this instead of going through B→C→D.
 
-AI 只会在三个地方停下来问你：
+The AI stops to ask you in only three places:
 
-1. **门 1**：`cases.detailed.md` 写好后，请你确认
-2. **门 2**：截图前，问你要哪些环境，并请你在 `run_profiles.local.json` 填远程 `baseUrl` 和 token（**阶段 HTML 不适用**）
-3. **门 3**：Newman 有 FAIL 时，问你是否还要带着 FAIL 出 xmind / 截图
+1. **Gate 1**: after writing `cases.detailed.md`, it asks you to confirm
+2. **Gate 2**: before taking screenshots, it asks which environments you want and has you fill in the remote `baseUrl` and token in `run_profiles.local.json` (**does not apply to stage HTML**)
+3. **Gate 3**: if Newman has FAILs, it asks whether to produce the xmind / screenshots anyway
 
-## 不用 AI，自己跑（阶段 B/C/D/HTML/REPORT）
+## Running It Yourself, Without AI (stages B/C/D/HTML/REPORT)
 
 ```bash
-SKILL=~/.claude/skills/test-cases-to-postman   # 换成你的安装目录
+SKILL=~/.claude/skills/test-cases-to-postman   # change to where you installed it
 WD=docs/orders
 
-python3 $SKILL/tc2postman.py init --workdir $WD                    # 首次
-python3 $SKILL/tc2postman.py run  --workdir $WD --stage b          # 重跑 → tested.md + test-report.html
-python3 $SKILL/tc2postman.py run  --workdir $WD --stage c          # 出 xmind
-python3 $SKILL/tc2postman.py run  --workdir $WD --stage d --only test   # 截图（先填 run_profiles.local.json）
-python3 $SKILL/tc2postman.py run  --workdir $WD --stage html --only test # 只要 HTML → test-report-test.html
-python3 $SKILL/tc2postman.py run  --workdir $WD --stage report     # 只重出统一报告（不跑测）
-python3 $SKILL/tc2postman.py check --workdir $WD --stage html      # HTML 预检
+python3 $SKILL/tc2postman.py init --workdir $WD                    # first time
+python3 $SKILL/tc2postman.py run  --workdir $WD --stage b          # re-run → tested.md + test-report.html
+python3 $SKILL/tc2postman.py run  --workdir $WD --stage c          # xmind
+python3 $SKILL/tc2postman.py run  --workdir $WD --stage d --only test   # screenshots (fill in run_profiles.local.json first)
+python3 $SKILL/tc2postman.py run  --workdir $WD --stage html --only test # HTML only → test-report-test.html
+python3 $SKILL/tc2postman.py run  --workdir $WD --stage report     # rebuild the unified report only (runs no tests)
+python3 $SKILL/tc2postman.py check --workdir $WD --stage html      # HTML pre-check
 ```
 
-- **Newman 有 FAIL**：`tested.md` 和统一 HTML 报告照样写出（含失败详情），但不会继续出 xmind / 截图。确实要带着 FAIL 继续，加 `--allow-fail`
-- **环境选择**：`--only test,pre` 只跑列出的环境；不传则跑所有已填 `baseUrl` 的环境
-- **本地地址**：阶段 D 默认拒绝 `127.0.0.1` / `localhost`（截图不能交付）；只是自己看的话加 `--allow-local`。**阶段 HTML 不需要 `--allow-local`**（不产出交付截图）
-- **报告环境标签**：`--env-label "测试环境"` 会显示在报告右上角
+- **Newman has FAILs**: `tested.md` and the unified HTML report are still written (with failure details), but it does not go on to the xmind / screenshots. To continue despite FAILs, add `--allow-fail`
+- **Choosing environments**: `--only test,pre` runs only those listed; without it, every environment with a `baseUrl` runs
+- **Local addresses**: stage D rejects `127.0.0.1` / `localhost` by default (such screenshots cannot be delivered); add `--allow-local` if they are only for you. **Stage HTML does not need `--allow-local`** (it produces no deliverable screenshots)
+- **Environment label in the report**: `--env-label "Test"` appears in the top-right corner of the report
 
-### collection.json 和 environment.json
+### collection.json and environment.json
 
-`gen_collection.py` 会生成两份，变量内容一致：Newman 只用 `collection.json`（不需要 `-e`）；`environment.json` 是给 Postman 桌面端导入、在 GUI 里切环境用的。要改默认值，只改 `gen_collection.py` 里的 `COLLECTION_VARIABLES`。
+`gen_collection.py` generates both, with the same variables. Newman only uses `collection.json` (no `-e` needed); `environment.json` is for importing into the Postman desktop app to switch environments in the GUI. To change defaults, edit only `COLLECTION_VARIABLES` in `gen_collection.py`.
 
-## 怎么跟 AI 说（复制即用）
+## What to Say to the AI (copy and paste)
 
-**阶段 A：从零跑通**
+**Stage A: run from scratch**
 ```
-按 test-cases-to-postman skill，对 docs/orders/test_cases.md 走阶段 A：
-先出 cases.detailed.md 给我确认，确认后再 gen_collection + newman，出 test_cases.tested.md。
-```
-
-**阶段 B：只重跑**
-```
-按 test-cases-to-postman skill 重跑 docs/orders，更新 test_cases.tested.md。
+Follow the test-cases-to-postman skill and run stage A on docs/orders/test_cases.md:
+write cases.detailed.md for me to confirm first, then gen_collection + newman, and produce test_cases.tested.md.
 ```
 
-**阶段 C：补 xmind**
+**Stage B: re-run only**
 ```
-按 test-cases-to-postman skill 阶段 C，给 docs/orders 出 test_cases.tested.xmind。
-```
-
-**阶段 D：补截图**
-```
-按 test-cases-to-postman skill 阶段 D，docs/orders 截测试环境（token 我已填在 run_profiles.local.json）。
+Follow the test-cases-to-postman skill to re-run docs/orders and update test_cases.tested.md.
 ```
 
-**阶段 D 增量：只补预发布**
+**Stage C: add the xmind**
 ```
-按 test-cases-to-postman skill 阶段 D，docs/orders 只补 pre，保留已有的测试环境截图。
-```
-
-**只要 HTML 报告（最轻量）**
-```
-按 test-cases-to-postman skill，对 docs/orders 走阶段 HTML：
-只出 postman/test-report-test.html，不要 xmind、不要截图，用本地服务即可。
+Follow stage C of the test-cases-to-postman skill and produce test_cases.tested.xmind for docs/orders.
 ```
 
-**重出统一报告（不跑测）**
+**Stage D: add screenshots**
 ```
-按 test-cases-to-postman skill，对 docs/orders 走阶段 REPORT，重新生成统一 HTML 报告。
+Follow stage D of the test-cases-to-postman skill and capture the test environment for docs/orders (the token is already in run_profiles.local.json).
 ```
 
-**跨对话续跑**：告诉 AI 目录、当前阶段、本次目标即可，AI 会根据目录里的已有文件判断从哪一步开始。
+**Stage D, incremental: add pre-release only**
+```
+Follow stage D of the test-cases-to-postman skill; for docs/orders add only pre and keep the existing test environment screenshots.
+```
 
-## 本机依赖（一次性）
+**HTML report only (lightest)**
+```
+Follow the test-cases-to-postman skill and run stage HTML on docs/orders:
+only produce postman/test-report-test.html, no xmind, no screenshots, using the local service.
+```
+
+**Rebuild the unified report (runs no tests)**
+```
+Follow the test-cases-to-postman skill and run stage REPORT on docs/orders to regenerate the unified HTML report.
+```
+
+**Resuming in a new conversation**: tell the AI the directory, the current stage and this session's goal. It works out where to start from the files already in the directory.
+
+## Local Dependencies (one-time)
 
 ```bash
-npx --yes -p newman -p newman-reporter-html newman --version   # 不要在 postman/ 下 npm install
-pip install playwright && playwright install chromium          # 仅阶段 D 截图需要；HTML 报告 / 阶段 HTML / REPORT 都不需要
+npx --yes -p newman -p newman-reporter-html newman --version   # do not npm install inside postman/
+pip install playwright && playwright install chromium          # only for stage D screenshots; not needed for the HTML report / stage HTML / REPORT
 ```
