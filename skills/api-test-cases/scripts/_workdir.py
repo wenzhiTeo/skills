@@ -1,4 +1,4 @@
-"""Shared helper for test-cases-to-postman scripts."""
+"""Shared helper for api-test-cases scripts."""
 
 from __future__ import annotations
 from pathlib import Path

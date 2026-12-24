@@ -3,7 +3,7 @@
 
 优先从「统一风格 HTML 报告」(test-report*.html) 按 .step 元素切图（白底中文卡片）；
 找不到时回退到 Newman 原生报告 (report-*.html) 的 .panel.panel-default。
-两种模式都产出 <step_id>.png + manifest.json，供阶段 D 嵌图 / 在线表格填写使用。
+两种模式都产出 <step_id>.png + manifest.json，供阶段 D 嵌图或单独交付（SHOTS）。
 """
 from __future__ import annotations
 

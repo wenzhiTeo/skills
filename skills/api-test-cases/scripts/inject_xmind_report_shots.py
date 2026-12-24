@@ -175,7 +175,7 @@ def read_metadata_bytes(src: Path) -> bytes:
     now = int(time.time() * 1000)
     return json.dumps(
         {
-            "creator": {"name": "test-cases-to-postman", "version": "2.0"},
+            "creator": {"name": "api-test-cases", "version": "2.0"},
             "create_time": now,
             "modify_time": now,
         },

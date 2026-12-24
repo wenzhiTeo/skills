@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tc2postman — test-cases-to-postman 统一 CLI
+tc2postman — api-test-cases 统一 CLI
 
 开发者自备业务目录文件，一条命令跑阶段 B/C/D（确定性脚本，无需 AI）。
 
@@ -44,7 +44,7 @@ from _profiles import (  # noqa: E402
 def parse_args():
     p = argparse.ArgumentParser(
         prog="tc2postman",
-        description="test-cases-to-postman 统一 CLI（B/C/D 流水线 + HTML 轻量入口 + 统一报告）",
+        description="api-test-cases 统一 CLI（B/C/D 流水线 + HTML 轻量入口 + 统一报告）",
     )
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--workdir", default="", help="业务测试目录（默认 cwd）")

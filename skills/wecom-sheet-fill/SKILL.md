@@ -1,6 +1,6 @@
 ---
 name: wecom-sheet-fill
-description: 往企业微信文档（doc.weixin.qq.com）在线表格里逐格写文字、勾选复选框、插入单元格图片，每格写完都回读核对。用于把测试用例描述、跑测结果截图（如 test-cases-to-postman 阶段 D 的 Newman 报告截图）、各环境勾选状态填进线上自测表。当用户说「把截图放到线上文档 / 企业微信表格」「填自测表」「B 列写描述、D 列贴测试环境截图」「勾上 Test 列」时使用。
+description: 往企业微信文档（doc.weixin.qq.com）在线表格里逐格写文字、勾选复选框、插入单元格图片，每格写完都回读核对。用于把测试用例描述、跑测结果截图（如 api-test-cases 阶段 D 的 Newman 报告截图）、各环境勾选状态填进线上自测表。当用户说「把截图放到线上文档 / 企业微信表格」「填自测表」「B 列写描述、D 列贴测试环境截图」「勾上 Test 列」时使用。
 ---
 
 # wecom-sheet-fill
@@ -8,7 +8,7 @@ description: 往企业微信文档（doc.weixin.qq.com）在线表格里逐格�
 把一份清单（哪个单元格 → 写什么 / 勾不勾 / 插哪张图）逐格填进企业微信在线表格。
 一次只动一格，每格都核对；任何一格失败就停下报告，**重跑同一份清单会自动跳过已完成的格子**。
 
-脚本：[scripts/fill_sheet.py](scripts/fill_sheet.py)　·　从 `test-cases-to-postman` 一键生成清单：[scripts/make_plan.py](scripts/make_plan.py)
+脚本：[scripts/fill_sheet.py](scripts/fill_sheet.py)　·　从 `api-test-cases` 一键生成清单：[scripts/make_plan.py](scripts/make_plan.py)
 
 ## 前置（只做一次）
 
@@ -29,7 +29,7 @@ playwright-cli -s=wxdoc open "<表格链接>" --headed --persistent
    - **新需求**：整块写进 inspect 找到的首个空行，已有别人内容的行不要动。
    - **已有需求补 pre / prod 列**（最常见）：用例行已经在表里，`inspect` 的「首个空行」对这种情况没用。直接用下面 `make_plan.py --locate`，它会按 B 列的 `[step id]` 自动找到每条用例所在的行，**不要手写 run_js 去逐格扫**。
 2. **生成 plan.json**（放在 scratchpad 或业务目录，不要放进 skill 目录）：
-   - **推荐（对接 `test-cases-to-postman`）**：用 `make_plan.py` 一键生成（自动按 `test→C/D`、`pre→E/F`、`prod→G/H` 映射列、按「文字 → 勾选 → 图片」排序、自动写入 `checkbox_ranges`）：
+   - **推荐（对接 `api-test-cases`）**：用 `make_plan.py` 一键生成（自动按 `test→C/D`、`pre→E/F`、`prod→G/H` 映射列、按「文字 → 勾选 → 图片」排序、自动写入 `checkbox_ranges`）：
      ```bash
      python3 $SKILL/scripts/make_plan.py \
        --workdir docs/<模块> --env test \
@@ -47,7 +47,7 @@ playwright-cli -s=wxdoc open "<表格链接>" --headed --persistent
      ```
      脚本会读线上表格（需要 wxdoc 会话已登录），打印 `C-01→5，C-02→6…`。行不必连续，`checkbox_ranges` 按连续段自动拆分。
      有找不到的 step，或同一个 step id 出现在多行（不同需求的用例都叫 `[C-01]` 时常见，所以**建议总是带 `--block`**），脚本会直接报错退出，不会猜。
-   - 截图来源：`test-cases-to-postman` 的 `run --stage shots --only <env>`，从已有 HTML 报告切图，不重跑 Newman。
+   - 截图来源：`api-test-cases` 的 `run --stage shots --only <env>`，从已有 HTML 报告切图，不重跑 Newman。
    - 手写格式示例：
 
    ```json
@@ -104,4 +104,4 @@ playwright-cli -s=wxdoc open "<表格链接>" --headed --persistent
 
 ## 与其他 skill 的关系
 
-- 图片来源通常是 `test-cases-to-postman` 阶段 SHOTS 或 D 产出的 `postman/screenshots/<env>/<step>.png`（`manifest.json` 里有 step → 文件名）。
+- 图片来源通常是 `api-test-cases` 阶段 SHOTS 或 D 产出的 `postman/screenshots/<env>/<step>.png`（`manifest.json` 里有 step → 文件名）。

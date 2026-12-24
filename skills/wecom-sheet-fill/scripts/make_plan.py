@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_plan.py — 把 test-cases-to-postman 产物转换成 wecom-sheet-fill 的 plan.json。
+"""make_plan.py — 把 api-test-cases 产物转换成 wecom-sheet-fill 的 plan.json。
 
 用法：
     python3 make_plan.py \
@@ -40,7 +40,7 @@ ENV_COL_MAP = {
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="从 test-cases-to-postman 产物生成 wecom-sheet-fill plan.json")
+    p = argparse.ArgumentParser(description="从 api-test-cases 产物生成 wecom-sheet-fill plan.json")
     p.add_argument("--workdir", required=True, help="业务测试目录（含 postman/collection.json）")
     p.add_argument("--url", required=True, help="企业微信表格链接（https://doc.weixin.qq.com/...）")
     where = p.add_mutually_exclusive_group(required=True)

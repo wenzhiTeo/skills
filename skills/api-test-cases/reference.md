@@ -1,4 +1,4 @@
-# test-cases-to-postman · 参考手册
+# api-test-cases · 参考手册
 
 > 流程、门控、命令 → [SKILL.md](SKILL.md)
 
@@ -69,9 +69,9 @@
 | `run --stage report` | `postman/test-report.html` | 只重生成报告，不跑测；用于改样式 / 改用例文字后刷新 |
 | `run --stage html --only <env>` | `postman/test-report-<env>.html` | html-only 模式让 Newman 同时输出 `cli,html,json`，再用 `newman-report-<env>.json` 生成统一报告 |
 | `run --stage d --only <env>` | `postman/test-report-<env>.html` + `postman/screenshots/<env>/*.png` | 阶段 D 也落 JSON 并生成统一报告，**截图改从它按 `.step` 切图**（白底中文卡片）；`--reuse` 或 `--skip-newman` 单环境时可复用阶段 B 报告 |
-| `run --stage shots --only <env>` | `postman/screenshots/<env>/*.png` + `manifest.json` | 仅切图，复用阶段 B / HTML 的统一报告，**不重跑 Newman、不生成 xmind**（适合直接对接 `wecom-sheet-fill`） |
+| `run --stage shots --only <env>` | `postman/screenshots/<env>/*.png` + `manifest.json` | 仅切图，复用阶段 B / HTML 的统一报告，**不重跑 Newman、不生成 xmind** |
 
-`capture_newman_report_shots.py` 双模式：优先识别 `div.step`（统一报告），找不到才回退 `div.panel.panel-default`（Newman 原生）。因此**表格 / xmind 里的截图与人读报告是同一套样式**。
+`capture_newman_report_shots.py` 双模式：优先识别 `div.step`（统一报告），找不到才回退 `div.panel.panel-default`（Newman 原生）。因此**截图与人读报告是同一套样式**。
 
 ## 阶段 HTML（轻量模式 · 只要报告）
 
@@ -147,13 +147,9 @@ pm.test('业务断言', function() { pm.expect(...); });
 └── 【正式】
 ```
 
-## 读代码清单（按项目调整）
+## 读代码清单
 
-| 必看 | 用途 |
-|------|------|
-| controller / services / request / response DTO | path、字段、校验 |
-| tables SQL | 排序、搜索范围 |
-| API 文档 md | 契约 |
+读哪些代码、各能得到什么用例 → [references/case-drafting.md](references/case-drafting.md#代码视角)
 
 ## 踩坑
 
@@ -168,5 +164,5 @@ pm.test('业务断言', function() { pm.expect(...); });
 
 ## 协作
 
-- 上游：`prd-test-cases-xmind` / `test-cases-xmind`
-- 下游：FAIL 需要查数据时用 `db-query`；截图要填进企微表格用 `wecom-sheet-fill`
+- 上游：PRD 里的疑问用 `question-xmind` 做成跟进图
+- 下游：FAIL 需要查数据时用 `db-query`

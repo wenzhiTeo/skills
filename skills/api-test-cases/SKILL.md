@@ -1,11 +1,11 @@
 ---
-name: test-cases-to-postman
-description: 把 test_cases.md 转成可执行的 Postman collection.json，用 Newman 跑测并写出 test_cases.tested.md；自动产出统一风格的单文件 HTML 测试用例报告；可选生成已跑测 xmind，并嵌入多环境 Newman 报告截图；支持一键只出 HTML 报告。当用户说「转 postman」「跑 newman」「重新跑一下」「出测试报告」「出个 xmind」「xmind 带报告截图」「补截图」「只补 pre 环境」「检查 detailed 与 collection 同步」「只要 html」「出个 html」「跑个报告」「统一报告」「重出报告」，或提到阶段 A/B/C/D/HTML/REPORT 时使用。Converts test_cases.md into a Postman collection, runs Newman, writes test_cases.tested.md and a styled standalone HTML test report, optionally builds a tested xmind with multi-env report screenshots (needs remote baseUrl + token in run_profiles.local.json), or produces a standalone HTML report via --stage html.
+name: api-test-cases
+description: 接口测试从写用例到出报告：根据 PRD 或接口代码起草 test_cases.md，转成可执行的 Postman collection.json，用 Newman 跑测并写出 test_cases.tested.md；自动产出统一风格的单文件 HTML 测试用例报告；可选生成已跑测 xmind，并嵌入多环境 Newman 报告截图；支持一键只出 HTML 报告。当用户说「写测试用例」「给这个 PRD 写测试用例」「测试先行」「给这几个接口出冒烟用例」「转 postman」「跑 newman」「重新跑一下」「出测试报告」「出个 xmind」「xmind 带报告截图」「补截图」「只补 pre 环境」「检查 detailed 与 collection 同步」「只要 html」「出个 html」「跑个报告」「统一报告」「重出报告」，或提到阶段 A/B/C/D/HTML/REPORT 时使用。Drafts test_cases.md from a PRD or API code, converts it into a Postman collection, runs Newman, writes test_cases.tested.md and a styled standalone HTML test report, optionally builds a tested xmind with multi-env report screenshots (needs remote baseUrl + token in run_profiles.local.json), or produces a standalone HTML report via --stage html.
 ---
 
-# test-cases-to-postman
+# api-test-cases
 
-`test_cases.md` → `cases.detailed.md` → `gen_collection.py` → Newman → `test_cases.tested.md` + **`postman/test-report.html`（统一报告）**；可选 tested xmind 与多环境报告截图。
+（PRD / 接口代码 →）`test_cases.md` → `cases.detailed.md` → `gen_collection.py` → Newman → `test_cases.tested.md` + **`postman/test-report.html`（统一报告）**；可选 tested xmind 与多环境报告截图。
 
 > **统一报告**：`postman/test-report.html` 是给人看的**主交付物**——单文件、白色浅色主题、中文、可按状态/分组/关键词筛选、用例卡片可展开看请求体/断言明细/响应体。阶段 B 跑完自动生成，`--stage report` 可独立重生成（不跑测）。
 >
@@ -13,7 +13,7 @@ description: 把 test_cases.md 转成可执行的 Postman collection.json，用 
 >
 > Newman 原生 `postman/report-<env>.html` 仍保留作**兼容存档**。阶段 D 的截图源已切换为统一风格报告：`capture_newman_report_shots.py` 优先按 `.step` 元素切出白底中文卡片图，找不到时才回退到原生 Bootstrap panel。
 
-> 人类速读 / 跟 AI 怎么说 / 跨对话续跑 → [README.md](README.md)　·　断言与拆分规则 / 报告设计 → [reference.md](reference.md)
+> 人类速读 / 跟 AI 怎么说 / 跨对话续跑 → [README.md](README.md)　·　断言与拆分规则 / 报告设计 → [reference.md](reference.md)　·　从 PRD 或代码写用例 → [references/case-drafting.md](references/case-drafting.md)
 
 ## 阶段与触发
 
@@ -21,11 +21,12 @@ description: 把 test_cases.md 转成可执行的 Postman collection.json，用 
 
 | 用户说 | 阶段 | 前置文件 | 行为 |
 |--------|------|----------|------|
-| 转 postman / 跑 newman / 出测试报告 | A | `test_cases.md`（若传入代码目录且无此文件，自动推导 `docs/<mod>/` 起草精简版） | 读用例 + 代码 → 写 `cases.detailed.md`（**默认精简冒烟 15–20 条**） → **门 1** → `init` → 填 `gen_collection.py` → `check --stage sync` → `run --stage b --gen-first` |
+| 给这个 PRD 写测试用例 / 测试先行 / 给这几个接口出冒烟用例（只要用例，不跑） | 起草 | PRD 或接口代码 | 按 [case-drafting.md](references/case-drafting.md) 选视角 → 写 `test_cases.md` → **门 1** → 停；用户要跑再进 A |
+| 转 postman / 跑 newman / 出测试报告 | A | `test_cases.md`（没有就先起草，见门 1） | 读用例 + 代码 → 写 `cases.detailed.md`（**默认精简冒烟 15–20 条**） → **门 1** → `init` → 填 `gen_collection.py` → `check --stage sync` → `run --stage b --gen-first` |
 | 重新跑一下 / 只重跑 | B | `postman/collection.json` | `run --stage b` → `tested.md` + **自动出 `postman/test-report.html`** |
 | 出个 xmind | C | `test_cases.tested.md` + `newman-report.json` | `run --stage c` |
 | xmind 带报告截图 / 补截图 / 只补 pre | D | `test_cases.tested.xmind` | **门 2** → `run --stage d --only <env>` → 统一报告**新样式卡片截图**嵌进 xmind（`--reuse` 可复用阶段 B 报告） |
-| 只要截图（给企微表格用，不要 xmind） | SHOTS | `test-report*.html` 或 `newman-report*.json` | **门 2** → `run --stage shots --only <env>` → 直接从已有统一报告切图到 `postman/screenshots/<env>/`，**不重跑 Newman、不生成 xmind** |
+| 只要截图（不要 xmind） | SHOTS | `test-report*.html` 或 `newman-report*.json` | **门 2** → `run --stage shots --only <env>` → 直接从已有统一报告切图到 `postman/screenshots/<env>/`，**不重跑 Newman、不生成 xmind** |
 | 只要 HTML / 出个 html / 跑个报告 | HTML | `postman/collection.json` | `check --stage html` → `run --stage html [--only <env>]` → `postman/test-report-<env>.html`；**不依赖 B/C 产物**，不生成 xmind / 截图 |
 | 重出报告 / 统一报告 / 改了报告样式 | REPORT | `postman/newman-report.json` | `run --stage report [--env-label ...]` → 重生成 `postman/test-report.html`，**不跑测** |
 | 检查 detailed 与 collection 同步 | sync | `cases.detailed.md` | `check --stage sync` |
@@ -38,9 +39,11 @@ description: 把 test_cases.md 转成可执行的 Postman collection.json，用 
 
 ## 门控（唯一出处，其他文档只链接这里）
 
-**门 1 · 用例确认**：`cases.detailed.md` 经用户确认后，才能写 `gen_collection.py` / 生成 collection。
+**门 1 · 用例确认**：起草的 `test_cases.md` 要给用户确认；`cases.detailed.md` 经用户确认后，才能写 `gen_collection.py` / 生成 collection。
 - **默认条数档位（精简冒烟）**：15–20 条（单接口 2–4 条；能合并验证的同接口多维筛选/排序/分页合并到一条），除非用户明确要求全量回归。
-- **无 `test_cases.md` 时的入口**：若用户直接传入代码目录（如 `services/<mod>`）且 `docs/<mod>/test_cases.md` 不存在，先读代码 + API 文档起草精简版 `test_cases.md` + `cases.detailed.md`，在门 1 一并请用户确认。
+- **无 `test_cases.md` 时的入口**：先按 [case-drafting.md](references/case-drafting.md) 起草，放在 `docs/<mod>/`。
+  - **给的是代码**（如 `services/<mod>`）：读代码 + API 文档，起草精简版 `test_cases.md` + `cases.detailed.md`，一并请用户确认。用户只要用例、不跑时，只写 `test_cases.md`。
+  - **给的是 PRD，接口还没开发**：只写 `test_cases.md`，确认后停下。没有接口就写不出 path 和断言，不要编；接口开发完再进阶段 A。
 
 **门 2 · 环境与凭证（阶段 D）**
 1. 问用户本次截图哪些环境：测试 / 预发布 / 正式（可多选）
@@ -93,7 +96,7 @@ python3 $SKILL/tc2postman.py run   --workdir $WD --stage d --only test [--reuse]
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage d --only pre    # 增量补环境，已有截图保留
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage b,c,d --only test
 
-# 只要截图（对接 wecom-sheet-fill，复用已有统一报告切图，不重跑 Newman、不出 xmind）
+# 只要截图（复用已有统一报告切图，不重跑 Newman、不出 xmind）
 python3 $SKILL/tc2postman.py check --workdir $WD --stage shots --only test
 python3 $SKILL/tc2postman.py run   --workdir $WD --stage shots --only test
 
@@ -116,8 +119,10 @@ python3 $SKILL/tc2postman.py run   --workdir $WD --stage html            # 所�
 
 ## 边界
 
-- 不改原 `test_cases.md`；结果写 `test_cases.tested.md`
-- 默认不出 xmind、不截图
+- 不改用户已有的 `test_cases.md`；结果写 `test_cases.tested.md`
+- 截图切到 `postman/screenshots/<env>/` 就结束，不负责把截图或结果填到线上文档
+- 默认不出 xmind、不截图；xmind 只从跑测结果生成，没跑过的用例不出 xmind
+- 只产出用例文档和 Postman 集合，不写 `_test.go` 这类单元测试代码
 - **统一报告是唯一的人读 HTML 交付物，也是阶段 D 的截图源**：`postman/test-report.html`（B/REPORT）、`postman/test-report-<env>.html`（HTML/D 阶段）。截图脚本从它按 `.step` 每个 step 切一张白底中文卡片图；Newman 原生 `report-<env>.html` 仅兼容存档
 - **阶段 HTML 是独立轻量入口**：只写 HTML 报告，不改写 `test_cases.tested.md` / xmind / 截图，也不要求 B/C 产物；要这些仍走 B/C/D
 - `scripts/` 只用 `--workdir` 调用，**禁止**拷到业务目录；不在 `postman/` 下 `npm install`（用 `npx -p newman`）

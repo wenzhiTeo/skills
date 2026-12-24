@@ -260,7 +260,7 @@ def write_xmind(out_path: Path, sheet_title: str, tree: tuple) -> None:
     }
     now_ms = int(time.time() * 1000)
     metadata = {
-        "creator": {"name": "test-cases-to-postman newman_to_xmind", "version": "1.0"},
+        "creator": {"name": "api-test-cases newman_to_xmind", "version": "1.0"},
         "create_time": now_ms,
         "modify_time": now_ms,
     }

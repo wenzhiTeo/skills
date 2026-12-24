@@ -28,8 +28,8 @@ check_tools() {
   done <<'TOOLS'
 python3|all scripts (3.9 or newer)
 uv|db-query, cls-alert-check (installs Python packages on demand)
-node|cls-alert-check, test-cases-to-postman
-npx|test-cases-to-postman (runs Newman)
+node|cls-alert-check, api-test-cases
+npx|api-test-cases (runs Newman)
 bq|db-query, only for BigQuery
 go|trace-diagnosis, only for the load test
 playwright-cli|wecom-sheet-fill

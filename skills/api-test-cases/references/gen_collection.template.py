@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-gen_collection.py — Postman collection 生成器（test-cases-to-postman skill 模板）
+gen_collection.py — Postman collection 生成器（api-test-cases skill 模板）
 
 把"用 Python 数据结构定义的 case 列表"转成 Postman collection.json。
 比 agent 直接 write_to_file 大 JSON 更稳（避免空文件 / 引号转义错误）。

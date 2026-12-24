@@ -1,6 +1,6 @@
 # <模块> · 后端测试用例（已跑测版）
 
-> 本文件由 `test-cases-to-postman` skill 自动生成，每次重跑 newman 覆盖。
+> 本文件由 `api-test-cases` skill 自动生成，每次重跑 newman 覆盖。
 > 原 `test_cases.md` 不动（提交给上级的稳定版本）。
 
 > 范围：<复制 test_cases.md 的范围段>

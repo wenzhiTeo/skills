@@ -42,9 +42,7 @@ The installer is a bash script for macOS and Linux. On Windows, use WSL or copy 
 |---|---|---|
 | [`requirement-data-review`](skills/requirement-data-review/SKILL.md) | Probes the real tables before you write code and lists the questions to settle | "Can these two tables support this requirement?" |
 | [`question-xmind`](skills/question-xmind/SKILL.md) | Turns a question list into a follow-up document and an XMind map | "Make these questions into an xmind" |
-| [`prd-test-cases-xmind`](skills/prd-test-cases-xmind/SKILL.md) | Writes black-box acceptance cases from a PRD, before development | "Write test cases for this PRD" |
-| [`test-cases-xmind`](skills/test-cases-xmind/SKILL.md) | Writes smoke cases from finished API code | "Write smoke tests for these endpoints" |
-| [`test-cases-to-postman`](skills/test-cases-to-postman/SKILL.md) | Turns cases into a Postman collection, runs Newman and writes an HTML report | "Convert to postman and run newman" |
+| [`api-test-cases`](skills/api-test-cases/SKILL.md) | Writes test cases from a PRD or from API code, turns them into a Postman collection, runs Newman and writes an HTML report | "Write test cases for this PRD", "Convert to postman and run newman" |
 | [`wecom-sheet-fill`](skills/wecom-sheet-fill/SKILL.md) | Fills a WeCom online sheet cell by cell, screenshots included, and checks each cell | "Put the screenshots in the test sheet" |
 | [`api-doc`](skills/api-doc/SKILL.md) | Writes and updates API docs from code, with real responses | "Write the API doc for this endpoint" |
 | [`db-query`](skills/db-query/SKILL.md) | Read-only SQL on BigQuery, MySQL and PostgreSQL; stops expensive BigQuery scans | "How many orders came in yesterday?" |
@@ -56,21 +54,20 @@ How they fit together:
 
 ```text
 requirement ──→ requirement-data-review ──→ question-xmind
-PRD ──────────→ prd-test-cases-xmind ──┐
-API code ─────→ test-cases-xmind ──────┴─→ test-cases-to-postman ──→ wecom-sheet-fill
+PRD or API code ──→ api-test-cases ──→ wecom-sheet-fill
 slow or failing endpoint ──→ cls-alert-check / trace-diagnosis ──→ dev-knowledge
 ```
 
 ## Requirements and setup
 
-The four review and test-case skills and `api-doc` need nothing beyond Python 3.9. The others need their own tools:
+`requirement-data-review`, `question-xmind` and `api-doc` need nothing beyond Python 3.9. The others need their own tools:
 
 | Skill | Needs | Your settings, in `~/.config/agent-skills/` |
 |---|---|---|
 | `db-query` | [uv](https://docs.astral.sh/uv/); `bq` for BigQuery | `db-query/connections.json`, `db-query/credentials.env` |
 | `cls-alert-check` | Node.js, uv | `cls-alert-check/topics.json`, `credentials.env`, `user-rules.md` |
 | `dev-knowledge` | Python 3.9 | `dev-knowledge/config.json` |
-| `test-cases-to-postman` | Node.js; Playwright for screenshots | none; each test folder has its own `run_profiles.local.json` |
+| `api-test-cases` | Node.js; Playwright for screenshots | none; each test folder has its own `run_profiles.local.json` |
 | `wecom-sheet-fill` | `playwright-cli` and a WeCom login | none |
 | `trace-diagnosis` | SkyWalking; Go for the load test | none |
 
